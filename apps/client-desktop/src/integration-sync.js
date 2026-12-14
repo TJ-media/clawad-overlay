@@ -480,6 +480,9 @@ function createIntegrationSyncRuntime(options = {}) {
       if (hasPositiveCount(result.added) || hasPositiveCount(result.updated)) {
         console.log(`Clawd: synced CodeWhale hooks (added ${result.added}, updated ${result.updated})`);
       }
+      if (typeof result.installed === "boolean") {
+        return normalizeInstalledFlagResult(result, "CodeWhale", "codewhale-not-installed");
+      }
       return normalizeCountSyncResult(result, "CodeWhale", "codewhale-not-installed");
     } catch (err) {
       console.warn("Clawd: failed to sync CodeWhale hooks:", err.message);

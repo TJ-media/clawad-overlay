@@ -229,20 +229,13 @@ body { user-select: none; }
 .ag-row:last-child { border-bottom: 0; }
 .ag-row.selectable { cursor: pointer; }
 .ag-row.selectable:hover { background: color-mix(in srgb, var(--surface) 92%, var(--surface-alt)); }
-.ag-row.active { grid-template-columns: 18px 30px minmax(0, 1fr); }
+.ag-row.active { grid-template-columns: 30px minmax(0, 1fr); }
 .ag-check {
   width: 15px;
   height: 15px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
-}
-.ag-ok {
-  color: var(--ok);
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1;
-  text-align: center;
 }
 .ag-avatar {
   display: inline-flex;
@@ -285,6 +278,32 @@ body { user-select: none; }
   white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
+}
+.ag-discovery-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.ag-integration-detail, .ag-catalog > summary {
+  padding: 8px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ag-integration-detail summary, .ag-catalog > summary { cursor: pointer; }
+.ag-integration-detail p { margin: 6px 0; }
+.ag-integration-detail button + button { margin-inline-start: 8px; }
+.ag-catalog-row { grid-template-columns: 30px minmax(0, 1fr); }
+.ag-search {
+  margin: 8px 14px;
+  padding: 7px 9px;
+  max-width: calc(100% - 28px);
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 .ag-tag {
   flex: 0 0 auto;
@@ -483,6 +502,7 @@ body { user-select: none; }
   <div class="footer" id="footer"></div>
 </div>
 <script src="shortcut-actions.js"></script>
+<script src="agent-discovery.js"></script>
 <script src="tutorial-renderer.js"></script>
 </body>
 </html>

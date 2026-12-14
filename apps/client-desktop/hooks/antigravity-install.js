@@ -14,6 +14,7 @@ const {
   buildPortableStatuslineCommand,
   decodeWindowsEncodedCommand,
   extractFirstQuotedToken,
+  removeMatchingCommandHooks,
   windowsPowerShellBin,
 } = require("./json-utils");
 
@@ -306,22 +307,18 @@ function collectHookCommandsFromEntries(entries) {
   if (!Array.isArray(entries)) return commands;
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
-    if (typeof entry.command === "string") {
-      const decoded = decodeWindowsEncodedCommand(entry.command);
-      if (entry.command.includes(MARKER) || (decoded && decoded.includes(MARKER))) {
-        commands.push(entry.command);
-      }
-    }
+    if (isAntigravityCommand(entry.command)) commands.push(entry.command);
     if (!Array.isArray(entry.hooks)) continue;
     for (const hook of entry.hooks) {
-      if (!hook || typeof hook.command !== "string") continue;
-      const decoded = decodeWindowsEncodedCommand(hook.command);
-      if (hook.command.includes(MARKER) || (decoded && decoded.includes(MARKER))) {
-        commands.push(hook.command);
-      }
+      if (isAntigravityCommand(hook?.command)) commands.push(hook.command);
     }
   }
   return commands;
+}
+
+function isAntigravityCommand(command) {
+  return typeof command === "string" && (command.includes(MARKER)
+    || decodeWindowsEncodedCommand(command)?.includes(MARKER) === true);
 }
 
 function extractExistingAntigravityNodeBin(existingGroup) {
@@ -389,33 +386,38 @@ function registerAntigravityHooks(options = {}) {
   const existingGroup = settings[HOOK_GROUP_ID] && typeof settings[HOOK_GROUP_ID] === "object" && !Array.isArray(settings[HOOK_GROUP_ID])
     ? settings[HOOK_GROUP_ID]
     : null;
+  if (!existingGroup && Object.prototype.hasOwnProperty.call(settings, HOOK_GROUP_ID)) {
+    throw new Error(`Invalid Antigravity hooks group in ${configPath}`);
+  }
   const hookScript = asarUnpackedPath(path.resolve(__dirname, "antigravity-hook.js").replace(/\\/g, "/"));
   const nodeBin = resolveAntigravityNodeBin(options)
     || extractExistingAntigravityNodeBin(existingGroup)
     || "node";
-  const desiredGroup = buildAntigravityHooks((event) => buildAntigravityHookCommand(nodeBin, hookScript, event, options))[HOOK_GROUP_ID];
+  const managedGroup = buildAntigravityHooks((event) => buildAntigravityHookCommand(nodeBin, hookScript, event, options))[HOOK_GROUP_ID];
+  const desiredGroup = withoutManagedHooks(existingGroup);
 
   let added = 0;
   let updated = 0;
   let skipped = 0;
 
-  if (existingGroup && existingGroup.enabled === false) {
-    desiredGroup.enabled = false;
-  }
-
   for (const event of ANTIGRAVITY_HOOK_EVENTS) {
-    const existingText = existingGroup ? JSON.stringify(existingGroup[event]) : null;
+    const existingEntries = existingGroup?.[event];
+    if (existingEntries !== undefined && !Array.isArray(existingEntries)) {
+      throw new Error(`Invalid Antigravity hooks for ${event} in ${configPath}`);
+    }
+    desiredGroup[event] = [...(desiredGroup[event] || []), ...managedGroup[event]];
+    const existingText = JSON.stringify(existingEntries);
     const nextText = JSON.stringify(desiredGroup[event]);
     if (existingText === nextText) {
       skipped++;
-    } else if (existingText === null) {
+    } else if (!collectHookCommandsFromEntries(existingEntries).length) {
       added++;
     } else {
       updated++;
     }
   }
 
-  const changed = !existingGroup || JSON.stringify(existingGroup) !== JSON.stringify(desiredGroup);
+  const changed = JSON.stringify(existingGroup) !== JSON.stringify(desiredGroup);
   if (changed) {
     settings[HOOK_GROUP_ID] = desiredGroup;
     writeJsonAtomic(configPath, settings);
@@ -429,11 +431,15 @@ function registerAntigravityHooks(options = {}) {
   return { installed: true, added, updated, skipped, configPath };
 }
 
-function groupHasClawdMarker(group) {
-  if (!group || typeof group !== "object" || Array.isArray(group)) return false;
-  return ANTIGRAVITY_HOOK_EVENTS.some((event) =>
-    collectHookCommandsFromEntries(group[event]).length > 0
-  );
+function withoutManagedHooks(group) {
+  const remaining = { ...group };
+  for (const [event, entries] of Object.entries(remaining)) {
+    const result = removeMatchingCommandHooks(entries, isAntigravityCommand);
+    if (!result.changed) continue;
+    if (result.entries.length) remaining[event] = result.entries;
+    else delete remaining[event];
+  }
+  return remaining;
 }
 
 function unregisterAntigravityHooks(options = {}) {
@@ -442,13 +448,18 @@ function unregisterAntigravityHooks(options = {}) {
   const settings = normalizeSettings(readJsonIfExists(configPath));
   const group = settings[HOOK_GROUP_ID];
 
-  if (!groupHasClawdMarker(group)) {
+  if (!group || typeof group !== "object" || Array.isArray(group)) {
+    return { installed: !!group, removed: 0, changed: false, configPath };
+  }
+  const remaining = withoutManagedHooks(group);
+  if (JSON.stringify(group) === JSON.stringify(remaining)) {
     return { installed: !!group, removed: 0, changed: false, configPath };
   }
 
-  delete settings[HOOK_GROUP_ID];
+  if (Object.keys(remaining).length) settings[HOOK_GROUP_ID] = remaining;
+  else delete settings[HOOK_GROUP_ID];
   const backupPath = writeJsonAtomicWithBackup(configPath, settings, options);
-  if (!options.silent) console.log(`Clawd Antigravity hook group removed -> ${configPath}`);
+  if (!options.silent) console.log(`Clawd Antigravity hooks removed -> ${configPath}`);
   const result = { installed: true, removed: 1, changed: true, configPath };
   if (options.backup === true) result.backupPath = backupPath;
   return result;
@@ -556,7 +567,6 @@ module.exports = {
     normalizeFailOpenTimeoutSeconds,
     normalizeStdinTimeoutSeconds,
     quoteWindowsProcessArg,
-    groupHasClawdMarker,
     hasAntigravityConfig,
     normalizeSettings,
     resolveAntigravityNodeBin,

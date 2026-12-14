@@ -132,6 +132,9 @@ contextBridge.exposeInMainWorld("settingsAPI", {
     agentActivityListeners.add(cb);
     return () => agentActivityListeners.delete(cb);
   },
+  onOpenAgentDiscovery: (cb) => {
+    if (typeof cb === "function") ipcRenderer.on("settings:open-agent-discovery", () => cb());
+  },
   onAnimationPreviewPosterReady: (cb) => {
     if (typeof cb !== "function") return () => {};
     const listener = (_event, payload) => {

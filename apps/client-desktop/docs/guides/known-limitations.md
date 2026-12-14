@@ -2,6 +2,18 @@
 
 [Back to README](../../README.md)
 
+## Troubleshooting agent discovery
+
+| What you see | What to check |
+| --- | --- |
+| Executable missing or only a configuration trace | Install or launch the tool, select its executable or folder with **Add a search path**, and scan again. Check that you selected the executable for the intended tool. A search path locates it but does not change the profile the tool reads. |
+| Multiple installations | Check the path and version that your shell or launcher runs. Compare the active profile with the preview before writing hooks. Discovery lists distinct executable locations and treats symlinks to the same executable as one installation. |
+| Read-only or damaged settings | Check write access to the configuration file and its containing directory. Repair the JSON/TOML in the tool or restore a backup, then retry the affected integration. Successfully connected tools can keep running. |
+| Registered and waiting for state | Restart the tool and send a test request. For Codex review the hooks with `/hooks`. For Kiro select the connected profile. For Pi use a terminal in interactive mode. Check the tool's own settings and that Claw-Ad is listening. State received by a remote profile or WSL does not confirm local delivery. |
+| Copilot permission hook conflict | Copilot runs its local permission hooks together. Claw-Ad skips its approval hook when another local hook already handles permissions. Lifecycle hooks can still report state. Respond in Copilot or through your existing hook. |
+| Status only, or a notice without Allow/Deny | Use the agent's own approval interface. A state event or notification does not confirm a decision path or CLI ad activity. |
+| OpenCode 2.5.1, CodeWhale 0.10.5, or CodeBuddy 2.191.1 | OpenCode 2.5.1 rejected the bundled plugin format in the tested environment. CodeWhale 0.10.5 did not deliver lifecycle events despite registered hooks. CodeBuddy 2.191.1 sent some events before login; full workflow and re-registration evidence remain incomplete. |
+
 | Limitation | Details |
 |---|---|
 | **Codex CLI: terminal focus is best-effort** | `request_user_input` cards can jump back to a local Codex session when its official-hook/session metadata identifies a focus target. JSONL alone may not carry a usable terminal PID, and Remote SSH sessions cannot focus a window on the remote host; in those cases the card remains a read-only reminder. |
@@ -17,7 +29,7 @@
 | **Kiro CLI: no session tracking** | Kiro CLI stdin JSON has no session_id — all Kiro sessions are merged into a single tracked session. |
 | **Kiro CLI: no SessionEnd** | Kiro CLI has no session end event, so Clawd can't detect when a Kiro session ends. |
 | **Kiro CLI: no subagent detection** | Kiro CLI has no subagent events, so juggling/conducting animations won't trigger. |
-| **Kiro CLI: terminal permission prompts stay in terminal** | Kiro state hooks are verified on macOS and Windows, but when Kiro shows native terminal permission prompts such as `t / y / n`, those still need to be handled in the terminal. Clawd does not currently replace that flow. |
+| **Kiro CLI: terminal permission prompts stay in terminal** | Handle native prompts such as `t / y / n` in Kiro. The integration card records the current evidence for lifecycle delivery by platform. |
 | **Kimi Code CLI (Kimi-CLI): hook-only runtime path** | Kimi in Clawd is hook-only (`~/.kimi/config.toml`). If a future Kimi release breaks hook delivery, recover by reverting to the historical log-poll implementation from commit `e57679a` (the current `agents/kimi-log-monitor.js` is a compatibility stub). |
 | **Kimi Code CLI (Kimi-CLI): `[[hooks]]` blocks referencing `kimi-hook.js` are owned by Clawd** | Clawd auto-syncs Kimi hooks on every startup (and from `npm run install:kimi-hooks`). Any `[[hooks]]` block whose `command` references `kimi-hook.js` is treated as Clawd-owned: all such blocks are removed and rewritten as the canonical 13 events with a `--permission-mode=<mode>` flag on the command (a mode chosen in a prior install — including via the retired `CLAWD_KIMI_PERMISSION_MODE=…` env-prefix form — is carried over when no env var is passed; new installs default to `suspect`). Non-hook sections in `config.toml` (e.g. `[server]`, `[mcp]`, `[[tools]]`) and any `[[hooks]]` block you wrote yourself without referencing `kimi-hook.js` are left untouched. Change permission-mode behavior via env vars (e.g. `CLAWD_KIMI_PERMISSION_MODE`) before re-running the installer instead of hand-editing the `command` field. |
 | **Legacy Kimi CLI: suspect heuristic can flash a false-alarm cue** | On legacy `~/.kimi` installs the permission cue defaults to the suspect heuristic (current kimi-cli emits no explicit permission fields, so the old explicit-only default never fired; queued approvals in one message each re-surface their own cue since the batched-approvals fix). The trade-off: a *pre-approved* gated command running longer than ~0.8s briefly shows a cue as if an approval were pending — the card auto-closes after a few seconds, and the pet keeps its notification pose until the tool finishes. Opt out persistently with `CLAWD_KIMI_PERMISSION_MODE=explicit` before re-running the installer, override temporarily with the same env var at kimi-cli runtime, or disable Kimi permission cues entirely in **Settings → Agents**. Also note: with the legacy event vocabulary the *next* queued approval's cue re-arms only after the previous tool's `PostToolUse`, so a long-running first tool delays the second cue (late but correct). |

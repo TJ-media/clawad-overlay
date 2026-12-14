@@ -308,7 +308,7 @@ describe("CodeWhale hook installer", () => {
     assert.strictEqual(after.includes("codewhale-hook.js"), false);
   });
 
-  it("replaces disabled hooks.enabled instead of writing a duplicate key", () => {
+  it("preserves an explicit disabled hooks.enabled through registration and removal", () => {
     const configPath = makeTempConfig();
     fs.writeFileSync(
       configPath,
@@ -333,7 +333,19 @@ describe("CodeWhale hook installer", () => {
 
     const after = read(configPath);
     assert.strictEqual((after.match(/^\s*enabled\s*=/gm) || []).length, 1);
-    assert.match(after, /^\s*enabled\s*=\s*true$/m);
+    assert.match(after, /^\s*enabled\s*=\s*false$/m);
     assert.strictEqual(after.includes('trust_level = "trusted"'), true);
+    const second = registerCodewhaleHooks({
+      silent: true,
+      configPath,
+      hookScriptPath: "/new/clawd/hooks/codewhale-hook.js",
+      nodeBin: "/usr/local/bin/node",
+      platform: "linux",
+    });
+    assert.equal(second.installed, true);
+    assert.equal(second.updated, false);
+    assert.equal(read(configPath), after);
+    unregisterCodewhaleHooks({ silent: true, configPath });
+    assert.match(read(configPath), /^\s*enabled\s*=\s*false$/m);
   });
 });

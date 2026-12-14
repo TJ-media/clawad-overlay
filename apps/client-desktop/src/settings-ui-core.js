@@ -970,6 +970,7 @@
           return fetchAgentInstallationHints({ refreshWsl: true });
         });
       }
+      if (force && !refreshWsl) return inFlight.then(() => fetchAgentInstallationHints({ force: true }));
       return inFlight;
     }
     // refreshWsl always re-fetches; plain force only if not already done
@@ -1384,6 +1385,7 @@
       titleNode.textContent = title;
 
       const detailNode = document.createElement("p");
+      detailNode.className = "settings-confirm-detail";
       detailNode.textContent = detail;
 
       let checkboxInput = null;

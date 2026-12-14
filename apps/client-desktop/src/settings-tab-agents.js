@@ -5,6 +5,7 @@
     getAgentEventSourceBadgeKey,
     sortAgentMetadataForSettings,
   } = root.ClawdSettingsAgentOrder || {};
+  const discovery = root.ClawadAgentDiscovery;
   let state = null;
   let runtime = null;
   let readers = null;
@@ -15,10 +16,7 @@
     { id: "intercept", labelKey: "codexPermissionModeIntercept" },
   ];
   const INSTALL_HINT_CONFIDENCES = new Set(["high", "medium"]);
-  const CUSTOM_TOOL_SCAN_STATUS_MIN_MS = 1200;
   let agentHintActionPending = false;
-  let agentInstallHintResetPending = false;
-  let agentCleanupHintResetPending = false;
   let codexHookHealthRequestSeq = 0;
 
   function t(key) {
@@ -29,8 +27,6 @@
     if (ops && typeof ops.fetchAgentInstallationHints === "function") {
       ops.fetchAgentInstallationHints();
     }
-    resetMissingInstallDismissals();
-    resetRestoredCleanupDismissals();
 
     const h1 = document.createElement("h1");
     h1.textContent = t("agentsTitle");
@@ -95,9 +91,29 @@
   }
 
   function renderDiscoverSubtab(parent, categorized) {
+    const toolbar = document.createElement("div");
+    toolbar.className = "agents-subtabs";
+    const scan = document.createElement("button");
+    scan.type = "button";
+    scan.className = "soft-btn agent-discovery-rescan";
+    scan.textContent = t(runtime.agentInstallationHintsPending ? "customToolScanStatusScanning" : "discoveryRescan");
+    scan.disabled = runtime.agentInstallationHintsPending === true;
+    scan.addEventListener("click", () => {
+      scan.disabled = true;
+      scanStatus.textContent = t("customToolScanStatusScanning");
+      refreshInstallationHints();
+    });
+    toolbar.appendChild(scan);
+    const scanStatus = document.createElement("span");
+    scanStatus.className = "row-desc agent-discovery-scan-status";
+    scanStatus.setAttribute("role", "status");
+    scanStatus.textContent = runtime.agentInstallationHints?.error
+      ? t("discoveryScanFailed") : getCustomToolScanStatusText();
+    toolbar.appendChild(scanStatus);
+    parent.appendChild(toolbar);
     if (categorized.recommended.length > 0) {
       const section = helpers.buildSection(
-        t("agentSectionRecommended"),
+        t("discoveryCandidates"),
         buildAgentRows(categorized.recommended)
       );
       section.classList.add("agent-section", "agent-section-recommended");
@@ -115,7 +131,6 @@
   function buildUnavailableSection(agents) {
     const rows = agents.map((agent) => {
       const row = buildAgentGroup(agent);
-      row.dataset.agentSearch = `${agent.name || ""} ${agent.id || ""}`.toLowerCase();
       return row;
     });
 
@@ -125,8 +140,10 @@
     function applyFilter() {
       const query = (runtime.agentsUnavailableQuery || "").trim().toLowerCase();
       let shown = 0;
-      for (const row of rows) {
-        const matches = !query || String(row.dataset.agentSearch || "").includes(query);
+      for (const [index, row] of rows.entries()) {
+        const agent = agents[index];
+        const matches = discovery ? discovery.matchesAgentName(agent.name, agent.id, query)
+          : `${agent.name || ""} ${agent.id || ""}`.toLowerCase().includes(query);
         row.classList.toggle("agent-row-filtered-out", !matches);
         if (matches) shown += 1;
       }
@@ -138,6 +155,7 @@
     search.type = "search";
     search.className = "agent-section-search";
     search.placeholder = t("agentSearchPlaceholder");
+    search.setAttribute("aria-label", t("discoverySearch"));
     search.value = runtime.agentsUnavailableQuery || "";
     // The input sits inside the collapsible header, whose click and Enter/Space
     // handlers would otherwise toggle the group out from under the typist.
@@ -224,8 +242,7 @@
     const dismissed = state.snapshot && state.snapshot.dismissedAgentInstallHints;
     return entries.filter((entry) => {
       if (!entry || typeof entry.agentId !== "string") return false;
-      if (!entry.detectedInstalled) return false;
-      if (!INSTALL_HINT_CONFIDENCES.has(entry.confidence)) return false;
+      if (!isLocalCandidate(entry)) return false;
       if (!getAgentMetadata(entry.agentId)) return false;
       if (readers.readAgentIntegrationInstalled(entry.agentId)) return false;
       if (dismissed && dismissed[entry.agentId] === true) return false;
@@ -239,7 +256,7 @@
     const dismissed = state.snapshot && state.snapshot.dismissedAgentCleanupHints;
     return entries.filter((entry) => {
       if (!entry || typeof entry.agentId !== "string") return false;
-      if (entry.detectedInstalled) return false;
+      if (!(discovery ? discovery.shouldSuggestCleanup(entry) : entry.detectedInstalled === false)) return false;
       if (!getAgentMetadata(entry.agentId)) return false;
       if (!readers.readAgentIntegrationInstalled(entry.agentId)) return false;
       if (dismissed && dismissed[entry.agentId] === true) return false;
@@ -264,24 +281,19 @@
         sections.connected.push(agent);
         continue;
       }
-      if (readers.readAgentIntegrationInstalled(agent.id)) {
-        sections.connected.push(agent);
-      } else if (hasRecommendedLocalInstall(agent.id)) {
-        sections.recommended.push(agent);
-      } else {
-        sections.unavailable.push(agent);
-      }
+      const connected = readers.readAgentIntegrationInstalled(agent.id);
+      const detection = getInstallationHint(agent.id);
+      const category = discovery
+        ? discovery.classifyAgent({ connected, detection })
+        : connected ? "connected" : isLocalCandidate(detection) ? "recommended" : "unavailable";
+      sections[category].push(agent);
     }
     return sections;
   }
 
-  function hasRecommendedLocalInstall(agentId) {
-    const entry = getInstallationHint(agentId);
-    return !!(
-      entry
-      && entry.detectedInstalled === true
-      && INSTALL_HINT_CONFIDENCES.has(entry.confidence)
-    );
+  function isLocalCandidate(entry) {
+    return discovery ? discovery.isCandidate(entry)
+      : !!(entry && entry.detectedInstalled && INSTALL_HINT_CONFIDENCES.has(entry.confidence));
   }
 
   function getInstallationHint(agentId, custom = false) {
@@ -363,38 +375,6 @@
     addButton.textContent = t("customToolManualAdd");
     addButton.addEventListener("click", () => addPickedCustomDiscoveryPath(addButton));
     control.appendChild(addButton);
-    const scanButton = document.createElement("button");
-    scanButton.type = "button";
-    scanButton.className = "soft-btn custom-tool-scan";
-    scanButton.textContent = t("customToolRescan");
-    const scanStatus = document.createElement("span");
-    scanStatus.className = "custom-tool-scan-status";
-    scanStatus.textContent = getCustomToolScanStatusText();
-    scanButton.addEventListener("click", async () => {
-      const scanStartedAt = Date.now();
-      scanButton.disabled = true;
-      scanStatus.classList.remove("failed");
-      scanStatus.classList.add("pending");
-      scanStatus.textContent = t("customToolScanStatusScanning");
-      try {
-        if (ops && typeof ops.fetchAgentInstallationHints === "function") {
-          await ops.fetchAgentInstallationHints({ force: true });
-        }
-        const remainingStatusMs = CUSTOM_TOOL_SCAN_STATUS_MIN_MS - (Date.now() - scanStartedAt);
-        if (remainingStatusMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, remainingStatusMs));
-        }
-        scanStatus.textContent = getCustomToolScanStatusText();
-      } catch (err) {
-        scanStatus.classList.add("failed");
-        scanStatus.textContent = t("customToolScanStatusFailed");
-      } finally {
-        scanStatus.classList.remove("pending");
-        scanButton.disabled = false;
-      }
-    });
-    control.appendChild(scanButton);
-    control.appendChild(scanStatus);
     row.appendChild(control);
     const rows = [row, ...buildCustomToolResultRows()];
     // No section title: the subtab pill already names this half of the tab.
@@ -623,62 +603,6 @@
     }
   }
 
-  function getRestoredCleanupDismissalAgentIds() {
-    const hints = runtime.agentInstallationHints;
-    const entries = hints && Array.isArray(hints.agents) ? hints.agents : [];
-    const dismissed = state.snapshot && state.snapshot.dismissedAgentCleanupHints;
-    if (!dismissed || typeof dismissed !== "object") return [];
-    return entries
-      .filter((entry) =>
-        entry
-        && typeof entry.agentId === "string"
-        && entry.detectedInstalled === true
-        && dismissed[entry.agentId] === true
-      )
-      .map((entry) => entry.agentId);
-  }
-
-  function getMissingInstallDismissalAgentIds() {
-    const hints = runtime.agentInstallationHints;
-    const entries = hints && Array.isArray(hints.agents) ? hints.agents : [];
-    const dismissed = state.snapshot && state.snapshot.dismissedAgentInstallHints;
-    if (!dismissed || typeof dismissed !== "object") return [];
-    return entries
-      .filter((entry) =>
-        entry
-        && typeof entry.agentId === "string"
-        && entry.detectedInstalled === false
-        && dismissed[entry.agentId] === true
-      )
-      .map((entry) => entry.agentId);
-  }
-
-  function resetMissingInstallDismissals() {
-    if (agentInstallHintResetPending) return;
-    if (!window.settingsAPI || typeof window.settingsAPI.command !== "function") return;
-    const agentIds = getMissingInstallDismissalAgentIds();
-    if (agentIds.length === 0) return;
-    agentInstallHintResetPending = true;
-    window.settingsAPI.command("clearAgentInstallHints", { agentIds }).catch((err) => {
-      console.warn("settings: clearAgentInstallHints failed", err);
-    }).finally(() => {
-      agentInstallHintResetPending = false;
-    });
-  }
-
-  function resetRestoredCleanupDismissals() {
-    if (agentCleanupHintResetPending) return;
-    if (!window.settingsAPI || typeof window.settingsAPI.command !== "function") return;
-    const agentIds = getRestoredCleanupDismissalAgentIds();
-    if (agentIds.length === 0) return;
-    agentCleanupHintResetPending = true;
-    window.settingsAPI.command("clearAgentCleanupHints", { agentIds }).catch((err) => {
-      console.warn("settings: clearAgentCleanupHints failed", err);
-    }).finally(() => {
-      agentCleanupHintResetPending = false;
-    });
-  }
-
   function buildAgentInstallHintBanner(hints) {
     const agentIds = hints.map((entry) => entry.agentId);
     const banner = document.createElement("section");
@@ -703,7 +627,7 @@
     installBtn.className = "soft-btn accent agent-install-hint-install";
     installBtn.textContent = agentHintActionPending
       ? t("agentIntegrationWorking")
-      : t("agentInstallHintInstallRecommended");
+      : t("discoveryReviewAll");
     installBtn.disabled = !!agentHintActionPending;
     installBtn.addEventListener("click", () => installRecommendedHints(agentIds));
 
@@ -775,15 +699,21 @@
       return;
     }
     agentHintActionPending = true;
-    ops.requestRender({ content: true });
     let installed = 0;
     let skipped = 0;
     const skippedAgentIds = [];
     let failed = 0;
     let firstError = "";
     try {
+      if (!await confirmConnections(agentIds.map(getAgentMetadata).filter(Boolean))) return;
+      ops.requestRender({ content: true });
       for (const agentId of agentIds) {
-        const result = await window.settingsAPI.command("installAgentIntegration", { agentId });
+        let result;
+        try {
+          result = await window.settingsAPI.command("installAgentIntegration", { agentId });
+        } catch (err) {
+          result = { status: "error", message: err.message };
+        }
         if (result && result.status === "ok") {
           installed++;
         } else if (result && result.status === "skipped") {
@@ -791,7 +721,7 @@
           skippedAgentIds.push(agentId);
         } else if (!firstError) {
           failed++;
-          firstError = (result && result.message) || "unknown error";
+          firstError = discovery?.operationError(result, t) || "unknown error";
         } else {
           failed++;
         }
@@ -809,7 +739,7 @@
             agents: formatAgentNames(skippedAgentIds),
           }), { ttl: 5000 });
         } else {
-          ops.showToast(t("toastAgentInstallHintInstalled"));
+          ops.showToast(t("discoveryConnectedNext"), { ttl: 6000 });
         }
       } else if (skipped > 0) {
         ops.showToast(formatHintResult(t("toastAgentInstallHintSkipped"), {
@@ -1002,7 +932,7 @@
       agent,
       flag: "enabled",
       extraClass: null,
-      disabled: false,
+      disabled: !agent.custom && !readers.readAgentIntegrationInstalled(agent.id),
       buildText: (text) => {
         const label = document.createElement("span");
         label.className = "row-label";
@@ -1039,8 +969,21 @@
           integrationBadge = document.createElement("span");
           integrationBadge.className = "agent-badge integration";
           badges.appendChild(integrationBadge);
+          const detection = getInstallationHint(agent.id);
+          if (detection?.discoveryReason && !readers.readAgentIntegrationInstalled(agent.id)) {
+            const signal = document.createElement("span");
+            signal.className = "agent-badge";
+            signal.textContent = t(detection.detectedInstalled ? "discoveryFound" : "discoveryNotFound");
+            badges.appendChild(signal);
+          }
+          const activityBadge = document.createElement("span");
+          activityBadge.className = "agent-badge agent-discovery-activity";
+          activityBadge.dataset.agentId = agent.id;
+          activityBadge.textContent = formatDiscoveryActivity(agent);
+          badges.appendChild(activityBadge);
         }
-        if (agent.capabilities && agent.capabilities.permissionApproval) {
+        if (agent.capabilities && agent.capabilities.permissionApproval && agent.id !== "kimi-cli"
+          && !getInstallationHint(agent.id)?.permissionConflict) {
           const permBadge = document.createElement("span");
           permBadge.className = "agent-badge accent";
           permBadge.textContent = t("badgePermissionBubble");
@@ -1083,6 +1026,9 @@
   function buildAgentDetailRows(agent) {
     const rows = [];
     const caps = agent.capabilities || {};
+    if (!agent.custom && discovery) {
+      rows.push(...buildDiscoveryDetails(agent));
+    }
     if (agent.custom) {
       const payloadExample = JSON.stringify({
         agent_id: agent.id,
@@ -1211,7 +1157,7 @@
         }));
       }
     }
-    if (caps.notificationHook) {
+    if (caps.notificationHook && !["qwen-code", "codewhale"].includes(agent.id)) {
       rows.push(buildAgentSwitchRow({
         agent,
         flag: "notificationHookEnabled",
@@ -1244,6 +1190,116 @@
     return rows;
   }
 
+  function agentDetails(agent) {
+    return discovery?.describeAgent(
+      agent.id, agent.capabilities || {}, getInstallationHint(agent.id), t,
+      state.snapshot?.agents?.[agent.id],
+    ) || [];
+  }
+
+  async function confirmConnections(agents) {
+    if (!discovery || typeof helpers.showSettingsConfirmModal !== "function") return true;
+    const detail = agents.map((agent) => [agent.name || agent.id, ...agentDetails(agent)].join("\n")).join("\n\n");
+    return await helpers.showSettingsConfirmModal({
+      title: t("discoveryReview"),
+      detail,
+      actions: [
+        { id: "cancel", label: t("discoveryCancel"), tone: "neutral", defaultFocus: true },
+        { id: "connect", label: t("discoveryConnect"), tone: "accent" },
+      ],
+    }) === "connect";
+  }
+
+  function buildDiscoveryDetails(agent) {
+    const detection = getInstallationHint(agent.id);
+    const row = document.createElement("div");
+    row.className = "row-sub agent-discovery-details";
+    for (const line of agentDetails(agent)) {
+      const detail = document.createElement("div");
+      detail.className = "row-desc";
+      detail.textContent = line;
+      row.appendChild(detail);
+    }
+    if (detection?.matches?.length > 1) {
+      for (const candidate of detection.matches) {
+        const item = document.createElement("div");
+        item.className = "row-desc";
+        item.textContent = candidate;
+        row.appendChild(item);
+      }
+    }
+    const paths = document.createElement("div");
+    paths.className = "row-sub agent-discovery-details";
+    const title = document.createElement("div");
+    title.className = "row-label";
+    title.textContent = t("discoveryManual");
+    paths.appendChild(title);
+    const help = document.createElement("div");
+    help.className = "row-desc";
+    help.textContent = t("discoveryPathHelp");
+    paths.appendChild(help);
+    const controls = document.createElement("div");
+    controls.className = "agent-discovery-path-controls";
+    paths.appendChild(controls);
+    for (const [kind, key] of [["file", "discoveryChooseFile"], ["directory", "discoveryChooseDir"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "soft-btn agent-discovery-select-path";
+      button.textContent = t(key);
+      button.addEventListener("click", () => changeBuiltinSearchPath(agent.id, button, { kind }));
+      controls.appendChild(button);
+    }
+    const results = new Map((detection?.customPaths || []).map((entry) => [entry.path, entry.status]));
+    for (const candidate of readers.readAgentCustomDiscoveryPaths(agent.id)) {
+      const pathRow = document.createElement("div");
+      pathRow.className = "row agent-discovery-path";
+      const text = document.createElement("div");
+      text.className = "row-desc";
+      const status = results.get(candidate);
+      text.textContent = [candidate, status && t(`discoveryIssue_${status}`)].filter(Boolean).join(" · ");
+      pathRow.appendChild(text);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "soft-btn agent-discovery-remove-path";
+      remove.textContent = t("customToolRemovePath");
+      remove.addEventListener("click", () => changeBuiltinSearchPath(agent.id, remove, { removePath: candidate }));
+      pathRow.appendChild(remove);
+      paths.appendChild(pathRow);
+    }
+    return [row, paths];
+  }
+
+  async function changeBuiltinSearchPath(agentId, button, { kind, removePath }) {
+    button.disabled = true;
+    try {
+      let picked;
+      if (kind) {
+        picked = await window.settingsAPI.pickAgentDiscoveryPath(kind);
+        if (picked?.status === "cancel") return;
+        if (picked?.status !== "ok" || !picked.path) throw new Error(picked?.message || t("discoveryIssue_invalidPath"));
+      }
+      const result = await window.settingsAPI.command("setAgentCustomDiscoveryPaths", {
+        agentId, ...(picked ? { addPath: picked.path } : { removePath }),
+      });
+      if (result?.status !== "ok") throw new Error(result?.message || t("discoveryIssue_invalidPath"));
+      await refreshInstallationHints();
+    } catch (err) {
+      ops.showToast(t("toastSaveFailed") + err.message, { error: true });
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function formatDiscoveryActivity(agent) {
+    if (!discovery || !readers.readAgentIntegrationInstalled(agent.id)) return "";
+    const key = discovery.connectionStatus({
+      installed: true,
+      enabled: readers.readAgentFlagValue(agent.id, "enabled"),
+      lastStateAt: agent.lastStateAt,
+    });
+    return t(key).replace("{time}", new Date(agent.lastStateAt).toLocaleString(state.snapshot?.lang));
+  }
+
   function formatCustomAgentActivity(lastStateEvent) {
     return lastStateEvent && Number.isFinite(lastStateEvent.timestamp)
       ? t("customAgentLastState")
@@ -1253,6 +1309,15 @@
   }
 
   function applyAgentActivity(payload) {
+    if (payload?.localDiscovery) {
+      const agent = getAgentMetadata(payload.agentId);
+      if (!agent || agent.custom) return false;
+      const index = runtime.agentMetadata.indexOf(agent);
+      runtime.agentMetadata = runtime.agentMetadata.map((item, i) => i === index
+        ? { ...item, lastStateAt: payload.timestamp } : item);
+      updateDiscoveryActivityBadges(payload.agentId);
+      return true;
+    }
     if (
       !payload
       || typeof payload.agentId !== "string"
@@ -1279,6 +1344,18 @@
       }
     }
     return true;
+  }
+
+  function updateDiscoveryActivityBadges(onlyAgentId) {
+    if (state.activeTab !== "agents") return;
+    const content = document.getElementById("content");
+    if (!content?.querySelectorAll) return;
+    for (const element of content.querySelectorAll(".agent-discovery-activity")) {
+      const id = element.dataset.agentId;
+      if (onlyAgentId && onlyAgentId !== id) continue;
+      const agent = getAgentMetadata(id);
+      if (agent) element.textContent = formatDiscoveryActivity(agent);
+    }
   }
 
   // ── WSL instance rows ─────────────────────────────────────────────
@@ -1556,7 +1633,11 @@
     if (!badge) return;
     const installed = readers.readAgentIntegrationInstalled(agentId);
     badge.classList.toggle("not-installed", !installed);
-    badge.textContent = t(installed ? "agentIntegrationInstalled" : "agentIntegrationNotInstalled");
+    const detection = getInstallationHint(agentId);
+    badge.textContent = t(!installed ? "agentIntegrationNotInstalled"
+      : detection?.discoveryReason
+        ? detection.clawdIntegration?.detected ? "discoveryRegistrationFound" : "discoveryRegistrationMissing"
+        : discovery ? "discoveryConfigured" : "agentIntegrationInstalled");
     if (agentId === "codex") annotateCodexHookHealth(badge, installed);
   }
 
@@ -1590,10 +1671,10 @@
     const installed = readers.readAgentIntegrationInstalled(meta.agentId);
     meta.button.disabled = false;
     meta.button.classList.remove("pending");
-    meta.button.textContent = t(installed ? "agentIntegrationUninstall" : "agentIntegrationInstall");
+    meta.button.textContent = t(installed ? "agentIntegrationUninstall" : discovery ? "discoveryReview" : "agentIntegrationInstall");
     meta.button.setAttribute(
       "aria-label",
-      t(installed ? "agentIntegrationUninstall" : "agentIntegrationInstall")
+      meta.button.textContent
     );
     if (meta.badge) syncAgentIntegrationBadge(meta.badge, meta.agentId);
   }
@@ -1609,7 +1690,7 @@
     };
     meta.syncFromSnapshot = () => syncAgentIntegrationAction(meta);
     syncAgentIntegrationAction(meta);
-    button.addEventListener("click", (ev) => {
+    button.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       if (button.disabled) return;
       const installed = readers.readAgentIntegrationInstalled(agent.id);
@@ -1618,25 +1699,29 @@
         return;
       }
       button.disabled = true;
+      if (!installed && !await confirmConnections([agent])) {
+        syncAgentIntegrationAction(meta);
+        return;
+      }
       button.classList.add("pending");
       button.textContent = t("agentIntegrationWorking");
       window.settingsAPI.command(command, { agentId: agent.id }).then((result) => {
         if (result && result.status === "skipped") {
-          ops.showToast(formatHintResult(t("agentIntegrationInstallSkipped"), {
-            agents: agent.name || agent.id,
-          }), { ttl: 5000 });
+          ops.showToast(discovery?.operationError(result, t) || t("discoveryIssue_initialize"), { ttl: 5000 });
           refreshInstallationHints();
           syncAgentIntegrationAction(meta);
           return;
         }
         if (!result || result.status !== "ok") {
-          const msg = (result && result.message) || "unknown error";
+          const msg = discovery?.operationError(result, t) || result?.message || "unknown error";
           ops.showToast(t("toastSaveFailed") + msg, { error: true });
           syncAgentIntegrationAction(meta);
           return;
         }
-        const key = installed ? "toastAgentIntegrationUninstalled" : "toastAgentIntegrationInstalled";
-        ops.showToast(t(key));
+        const key = installed ? "toastAgentIntegrationUninstalled" : "discoveryConnectedNext";
+        ops.showToast([t(key), !installed && discovery?.nextStep(agent.id, t)].filter(Boolean).join(" "), { ttl: 6000 });
+        if (result.warning) ops.showToast(t(`discoveryIssue_${result.warning}`), { ttl: 6000 });
+        if (!installed) runtime.agentsSubtab = "connected";
         refreshInstallationHints();
       }).catch((err) => {
         ops.showToast(t("toastSaveFailed") + (err && err.message), { error: true });
@@ -1800,6 +1885,9 @@
       state.transientUiState.agentSwitches.delete(id);
       if (meta.flag !== "enabled") {
         meta.syncDisabledState(computeAgentSubSwitchDisabled(meta.agentId, meta.flag));
+      } else {
+        meta.syncDisabledState(!getAgentMetadata(meta.agentId)?.custom
+          && !readers.readAgentIntegrationInstalled(meta.agentId));
       }
       helpers.setSwitchVisual(meta.element, readers.readAgentFlagValue(meta.agentId, meta.flag), { pending: false });
     }
@@ -1809,6 +1897,7 @@
     for (const [, meta] of state.mountedControls.agentIntegrationActions) {
       meta.syncFromSnapshot();
     }
+    updateDiscoveryActivityBadges();
     return true;
   }
 

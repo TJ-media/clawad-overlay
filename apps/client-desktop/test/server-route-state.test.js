@@ -132,6 +132,24 @@ describe("server-route-state health", () => {
 });
 
 describe("server-route-state POST", () => {
+  it("counts accepted local lifecycle state only for discovery", async () => {
+    const receipt = [];
+    const body = { agent_id: "gemini-cli", state: "working", event: "PreToolUse" };
+    const ctx = { onLocalAgentState: (agentId) => receipt.push(agentId) };
+    for (const remote of [{ wsl_distro: "fixture" }, { host: "fixture" }, { preserve_state: true }]) {
+      await callStatePost(JSON.stringify({ ...body, ...remote }), { ctx });
+    }
+    await callStatePost(JSON.stringify(body), { ctx: { ...ctx, isAgentEnabled: () => false } });
+    await callStatePost(JSON.stringify(body), { ctx, options: { shouldDropForDnd: () => true } });
+    await callStatePost(JSON.stringify(body), {
+      ctx, options: { remoteProfile: { profileId: "ssh-fixture", displayHost: "fixture" } },
+    });
+    assert.deepStrictEqual(receipt, []);
+    const result = await callStatePost(JSON.stringify(body), { ctx });
+    assert.strictEqual(result.statusCode, 200);
+    assert.deepStrictEqual(receipt, ["gemini-cli"]);
+  });
+
   it("settles only the matching Claude subagent decision from the real hook body", async () => {
     const matching = {
       ...makePlanPermission("subagent-session"),

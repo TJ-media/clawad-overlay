@@ -3633,3 +3633,26 @@ html, body {
 .mobile-action-btn:hover { background: var(--accent); color: #fff; }
 .mobile-action-danger { border-color: var(--red, #7f1d1d); color: var(--red, #fca5a5); }
 .mobile-action-danger:hover { background: var(--red, #7f1d1d); color: #fff; }
+.settings-confirm-detail {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: calc(50vh / var(--clawd-text-zoom, 1));
+  overflow-y: auto;
+}
+
+.agent-discovery-details {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+
+.agent-discovery-path-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-discovery-activity:empty {
+  display: none;
+}

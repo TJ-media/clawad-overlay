@@ -30,6 +30,25 @@ const AGENT_DISCOVERY_DIALOG_STRINGS = {
   ja: { file: "ツールの実行ファイルを選択", directory: "ツールのインストールフォルダーを選択" },
 };
 
+async function pickAgentDiscoveryPath({ kind, lang, dialog, parent }) {
+  if (kind !== "file" && kind !== "directory") {
+    return { status: "error", message: "pickAgentDiscoveryPath.kind must be file or directory" };
+  }
+  const strings = AGENT_DISCOVERY_DIALOG_STRINGS[lang] || AGENT_DISCOVERY_DIALOG_STRINGS.en;
+  try {
+    const result = await dialog.showOpenDialog(parent, {
+      title: strings[kind],
+      properties: [kind === "file" ? "openFile" : "openDirectory"],
+    });
+    if (!result || result.canceled || !Array.isArray(result.filePaths) || !result.filePaths[0]) {
+      return { status: "cancel" };
+    }
+    return { status: "ok", path: result.filePaths[0] };
+  } catch (err) {
+    return { status: "error", message: `agent discovery path picker failed: ${err && err.message}` };
+  }
+}
+
 const REMOVE_THEME_DIALOG_STRINGS = {
   en: {
     delete: "Delete",
@@ -479,38 +498,27 @@ function registerSettingsIpc(options = {}) {
           });
         })
         : [];
-      return [...getAllAgents().map(mapAgentMetadata), ...custom];
+      const builtins = getAllAgents().map((agent) => {
+        const lastStateAt = options.getLastLocalAgentStateAt?.(agent.id);
+        return Number.isFinite(lastStateAt)
+          ? { ...mapAgentMetadata(agent), lastStateAt }
+          : mapAgentMetadata(agent);
+      });
+      return [...builtins, ...custom];
     } catch (err) {
       console.warn("Clawd: settings:list-agents failed:", err && err.message);
       return [];
     }
   });
 
-  handle("settings:pick-agent-discovery-path", async (event, payload) => {
-    const kind = payload && payload.kind;
-    if (kind !== "file" && kind !== "directory") {
-      return { status: "error", message: "pickAgentDiscoveryPath.kind must be file or directory" };
-    }
-    const lang = getLang();
-    const strings = AGENT_DISCOVERY_DIALOG_STRINGS[lang] || AGENT_DISCOVERY_DIALOG_STRINGS.en;
-    try {
-      const result = await dialog.showOpenDialog(getDialogParent(event), {
-        title: strings[kind],
-        properties: [kind === "file" ? "openFile" : "openDirectory"],
-      });
-      if (!result || result.canceled || !Array.isArray(result.filePaths) || !result.filePaths[0]) {
-        return { status: "cancel" };
-      }
-      return { status: "ok", path: result.filePaths[0] };
-    } catch (err) {
-      return { status: "error", message: `agent discovery path picker failed: ${err && err.message}` };
-    }
-  });
+  handle("settings:pick-agent-discovery-path", (event, payload) => pickAgentDiscoveryPath({
+    kind: payload?.kind, lang: getLang(), dialog, parent: getDialogParent(event),
+  }));
 
   handle("settings:detect-agent-installations", async (_ev, opts) => {
     try {
       const options = opts && typeof opts === "object" ? opts : {};
-      const detectorOptions = { fs, path, now, snapshot: settingsController.getSnapshot() };
+      const detectorOptions = { fs, path, now, snapshot: settingsController.getSnapshot(), localDiscovery: true, skipDefaultIntegrations: false };
       if (options.refreshWsl) {
         const { refreshWslDetection } = require("./agent-installation-detector");
         await refreshWslDetection({ ...detectorOptions, skipDefaultIntegrations: false });
@@ -627,5 +635,6 @@ function registerSettingsIpc(options = {}) {
 }
 
 module.exports = {
+  pickAgentDiscoveryPath,
   registerSettingsIpc,
 };

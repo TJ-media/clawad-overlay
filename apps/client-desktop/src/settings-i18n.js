@@ -2908,4 +2908,7 @@
     MAINTAINERS,
     CONTRIBUTORS,
   };
+  for (const [lang, dictionary] of Object.entries(root.ClawadAgentDiscoveryI18n || {})) {
+    Object.assign(STRINGS[lang], dictionary);
+  }
 })(globalThis);

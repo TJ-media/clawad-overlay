@@ -909,6 +909,7 @@ function loadAgentsTabForTest({
           toastAgentCleanupHintRemoved: "Missing integrations removed.",
           toastAgentCleanupHintPartial: "{success} removed, {failed} failed: {message}",
           toastSaveFailed: "Failed: ",
+          ...require("../src/agent-discovery-i18n").en,
         },
       },
       CONTRIBUTORS: [],
@@ -921,9 +922,11 @@ function loadAgentsTabForTest({
   vm.runInContext(fs.readFileSync(SETTINGS_ANIM_OVERRIDES_MERGE, "utf8"), context);
   vm.runInContext(fs.readFileSync(SETTINGS_UI_CORE, "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(SRC_DIR, "settings-agent-order.js"), "utf8"), context);
+  vm.runInContext(fs.readFileSync(path.join(SRC_DIR, "agent-discovery.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(SRC_DIR, "settings-tab-agents.js"), "utf8"), context);
 
   const core = context.ClawdSettingsCore;
+  core.helpers.showSettingsConfirmModal = () => Promise.resolve("connect");
   core.state.snapshot = snapshot || { agents: {} };
   core.state.activeTab = "agents";
   core.runtime.agentMetadata = Array.isArray(agentMetadata) ? agentMetadata : [];
@@ -3607,9 +3610,9 @@ describe("settings renderer browser environment", () => {
     harness.core.ops.requestRender({ content: true });
     harness.raf.flush();
 
-    const button = harness.content.querySelector(".custom-tool-scan");
-    const status = harness.content.querySelector(".custom-tool-scan-status");
-    assert.strictEqual(button.textContent, "Rescan");
+    const button = harness.content.querySelector(".agent-discovery-rescan");
+    const status = harness.content.querySelector(".agent-discovery-scan-status");
+    assert.strictEqual(button.textContent, "Scan again");
     assert.match(status.textContent, /^Last scanned at /);
 
     button.dispatchEvent({ type: "click", bubbles: false });
@@ -3623,10 +3626,9 @@ describe("settings renderer browser environment", () => {
       customTools: [],
       skippedAgentIds: [],
     });
-    await new Promise((resolve) => setTimeout(resolve, 1250));
     for (let i = 0; i < 8; i++) await Promise.resolve();
-    assert.match(status.textContent, /^Last scanned at /);
-    assert.strictEqual(button.disabled, false);
+    assert.match(harness.content.querySelector(".agent-discovery-scan-status").textContent, /^Last scanned at /);
+    assert.strictEqual(harness.content.querySelector(".agent-discovery-rescan").disabled, false);
   });
 
   it("adds a picked installation folder, persists it, and waits for a fresh path scan", async () => {
@@ -3783,7 +3785,7 @@ describe("settings renderer browser environment", () => {
 
   it("keeps Agent management capability-driven for Gemini wait-for-input alerts", () => {
     const agentsSource = fs.readFileSync(path.join(SRC_DIR, "settings-tab-agents.js"), "utf8");
-    assert.ok(agentsSource.includes("if (caps.notificationHook) {"));
+    assert.ok(agentsSource.includes("if (caps.notificationHook"));
     assert.ok(agentsSource.includes('flag: "notificationHookEnabled"'));
     assert.ok(!agentsSource.includes('agent.id === "gemini-cli"'));
     assert.ok(!agentsSource.includes('agent.id !== "gemini-cli"'));
@@ -3896,7 +3898,7 @@ describe("settings renderer browser environment", () => {
     const unavailable = harness.content.querySelector(".agent-section-unavailable");
     assert.ok(recommended);
     assert.ok(unavailable);
-    assert.strictEqual(recommended.querySelector(".section-title").textContent, "Detected locally");
+    assert.strictEqual(recommended.querySelector(".section-title").textContent, "Found on this device");
     assert.deepStrictEqual(labelsFor(recommended), ["Qwen Code"]);
     assert.strictEqual(harness.content.querySelector(".agent-section-connected"), null);
 
@@ -3975,7 +3977,7 @@ describe("settings renderer browser environment", () => {
     assert.strictEqual(harness.content.querySelector(".agent-install-hint-banner"), null);
   });
 
-  it("clears install dismissals when the detector no longer sees the agent", async () => {
+  it("preserves install dismissals when the detector no longer sees the agent", async () => {
     const calls = [];
     const harness = loadAgentsTabForTest({
       snapshot: {
@@ -4011,8 +4013,7 @@ describe("settings renderer browser environment", () => {
     await Promise.resolve();
 
     assert.strictEqual(harness.content.querySelector(".agent-install-hint-banner"), null);
-    assert.strictEqual(calls[0][0], "clearAgentInstallHints");
-    assert.deepStrictEqual([...calls[0][1].agentIds], ["qwen-code"]);
+    assert.deepStrictEqual(calls, []);
   });
 
   it("wires install hint banner buttons to bulk install and dismiss commands", async () => {
@@ -4045,9 +4046,7 @@ describe("settings renderer browser environment", () => {
 
     harness.core.ops.requestRender({ content: true });
     harness.content.querySelector(".agent-install-hint-install").dispatchEvent({ type: "click", bubbles: false });
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
 
     assert.strictEqual(calls[0][0], "installAgentIntegration");
     assert.strictEqual(calls[0][1].agentId, "qwen-code");
@@ -4093,9 +4092,7 @@ describe("settings renderer browser environment", () => {
 
     harness.core.ops.requestRender({ content: true });
     harness.content.querySelector(".agent-install-hint-install").dispatchEvent({ type: "click", bubbles: false });
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
 
     assert.strictEqual(toasts.length, 1);
     assert.match(toasts[0].message, /Qwen Code/);
@@ -4123,11 +4120,10 @@ describe("settings renderer browser environment", () => {
 
     harness.core.ops.requestRender({ content: true });
     harness.content.querySelector(".agent-integration-action").dispatchEvent({ type: "click", bubbles: false });
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
 
     assert.strictEqual(toasts.length, 1);
-    assert.match(toasts[0].message, /Pi/);
+    assert.match(toasts[0].message, /Launch the tool.*Pi missing/);
     assert.notStrictEqual(toasts[0].options.error, true);
   });
 
@@ -4190,7 +4186,7 @@ describe("settings renderer browser environment", () => {
     assert.strictEqual(harness.content.querySelector(".agent-cleanup-hint-banner"), null);
   });
 
-  it("clears cleanup dismissals when the detector sees the agent restored", async () => {
+  it("preserves cleanup dismissals when the detector sees the agent restored", async () => {
     const calls = [];
     const harness = loadAgentsTabForTest({
       snapshot: {
@@ -4221,8 +4217,7 @@ describe("settings renderer browser environment", () => {
     await Promise.resolve();
 
     assert.strictEqual(harness.content.querySelector(".agent-cleanup-hint-banner"), null);
-    assert.strictEqual(calls[0][0], "clearAgentCleanupHints");
-    assert.deepStrictEqual([...calls[0][1].agentIds], ["qwen-code"]);
+    assert.deepStrictEqual(calls, []);
   });
 
   it("wires cleanup hint banner buttons to bulk uninstall and dismiss commands", async () => {
@@ -4714,7 +4709,7 @@ describe("settings renderer browser environment", () => {
       .find((candidate) => candidate.classList.contains("integration"));
     let badge = findIntegrationBadge();
     assert.ok(badge);
-    assert.strictEqual(badge.textContent, "Installed");
+    assert.strictEqual(badge.textContent, "Enabled in Claw-Ad settings");
 
     harness.core.ops.applyChanges({
       changes: {
