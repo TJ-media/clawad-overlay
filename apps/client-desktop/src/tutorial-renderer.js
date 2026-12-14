@@ -140,7 +140,6 @@
     let failed = 0;
     let firstError = "";
     let firstWarning = "";
-    const connected = [];
     try {
       for (const id of ids) {
         let result = null;
@@ -153,7 +152,6 @@
         }
         if (result && result.status === "ok") {
           ok++;
-          if (kind === "install" && discovery) connected.push(discovery.nextStep(id, i18n));
           if (result.warning && !firstWarning) firstWarning = i18n(`discoveryIssue_${result.warning}`, result.warning);
         } else {
           failed++;
@@ -170,8 +168,8 @@
         agentNotice = {
           kind,
           tone: firstWarning ? "warn" : "ok",
-          text: [i18n("discoveryConnectedNext", "Registered. Wait for a local state event."),
-            ...new Set(connected), firstWarning].filter(Boolean).join(" "),
+          text: [i18n("discoveryConnectionRegistered", "Integration registered."),
+            firstWarning].filter(Boolean).join(" "),
         };
       }
     } finally {

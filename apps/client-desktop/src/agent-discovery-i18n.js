@@ -15,7 +15,7 @@
     discoveryConnect: ["Connect", "连接", "連線", "연결", "接続"],
     discoveryConnectSelected: ["Connect selected", "连接所选工具", "連線所選工具", "선택한 도구 연결", "選択したツールを接続"],
     discoveryCancel: ["Cancel", "取消", "取消", "취소", "キャンセル"],
-    discoveryConnectedNext: ["Registered. Follow the next steps and wait for a local state event.", "已注册。请按后续步骤操作并等待本地状态事件。", "已註冊。請依後續步驟操作並等待本機狀態事件。", "등록했습니다. 다음 행동을 진행하고 로컬 상태 수신을 기다리세요.", "登録済みです。次の手順に従い、ローカル状態を受信するまでお待ちください。"],
+    discoveryConnectionRegistered: ["Integration registered.", "集成已注册。", "整合已註冊。", "연동을 등록했습니다.", "連携を登録しました。"],
     discoveryManual: ["Add a search path", "添加搜索路径", "新增搜尋路徑", "검색 경로 추가", "検索パスを追加"],
     discoveryChooseFile: ["Choose executable", "选择可执行文件", "選擇執行檔", "실행 파일 선택", "実行ファイルを選択"],
     discoveryChooseDir: ["Choose folder", "选择文件夹", "選擇資料夾", "폴더 선택", "フォルダーを選択"],

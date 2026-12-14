@@ -96,7 +96,7 @@
     return [issue && t(`discoveryIssue_${issue}`), message].filter(Boolean).join(" ");
   }
 
-  const api = { profiles, isCandidate, classifyAgent, shouldSuggestCleanup, matchesAgentName, connectionStatus, nextStep, describeAgent, operationError };
+  const api = { profiles, isCandidate, classifyAgent, shouldSuggestCleanup, matchesAgentName, connectionStatus, describeAgent, operationError };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.ClawadAgentDiscovery = api;
 })(typeof window === "undefined" ? null : window);

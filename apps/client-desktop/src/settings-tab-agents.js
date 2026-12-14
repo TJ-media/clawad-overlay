@@ -739,7 +739,7 @@
             agents: formatAgentNames(skippedAgentIds),
           }), { ttl: 5000 });
         } else {
-          ops.showToast(t("discoveryConnectedNext"), { ttl: 6000 });
+          ops.showToast(t("discoveryConnectionRegistered"), { ttl: 6000 });
         }
       } else if (skipped > 0) {
         ops.showToast(formatHintResult(t("toastAgentInstallHintSkipped"), {
@@ -1718,8 +1718,8 @@
           syncAgentIntegrationAction(meta);
           return;
         }
-        const key = installed ? "toastAgentIntegrationUninstalled" : "discoveryConnectedNext";
-        ops.showToast([t(key), !installed && discovery?.nextStep(agent.id, t)].filter(Boolean).join(" "), { ttl: 6000 });
+        const key = installed ? "toastAgentIntegrationUninstalled" : "discoveryConnectionRegistered";
+        ops.showToast(t(key), { ttl: 6000 });
         if (result.warning) ops.showToast(t(`discoveryIssue_${result.warning}`), { ttl: 6000 });
         if (!installed) runtime.agentsSubtab = "connected";
         refreshInstallationHints();

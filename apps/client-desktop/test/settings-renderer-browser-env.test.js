@@ -4127,6 +4127,37 @@ describe("settings renderer browser environment", () => {
     assert.notStrictEqual(toasts[0].options.error, true);
   });
 
+  it("confirms registration separately from the live local state badge", async () => {
+    const agentId = "antigravity-cli";
+    const toasts = [];
+    const harness = loadAgentsTabForTest({
+      snapshot: { agents: { [agentId]: { integrationInstalled: false, enabled: false } } },
+      agentMetadata: [{ id: agentId, name: "Antigravity CLI", eventSource: "hook", capabilities: {} }],
+      settingsAPI: {
+        command: () => Promise.resolve({ status: "ok" }),
+      },
+    });
+    harness.core.ops.showToast = (message) => toasts.push(message);
+
+    harness.core.ops.requestRender({ content: true });
+    harness.content.querySelector(".agent-integration-action").dispatchEvent({ type: "click", bubbles: false });
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(toasts, ["Integration registered."]);
+
+    harness.core.state.snapshot.agents[agentId] = { integrationInstalled: true, enabled: true };
+    harness.core.ops.requestRender({ content: true });
+    const badge = harness.content.querySelector(".agent-discovery-activity");
+    assert.match(badge.textContent, /Waiting for local state/);
+
+    assert.strictEqual(harness.core.tabs.agents.applyAgentActivity({
+      localDiscovery: true,
+      agentId,
+      timestamp: 1700000000000,
+    }), true);
+    assert.match(badge.textContent, /Last local state received at/);
+    assert.deepStrictEqual(toasts, ["Integration registered."]);
+  });
+
   it("renders cleanup hint banners only from detector entries, not skipped default agents", () => {
     const harness = loadAgentsTabForTest({
       snapshot: {
