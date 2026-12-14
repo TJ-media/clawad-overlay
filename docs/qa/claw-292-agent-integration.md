@@ -6,10 +6,10 @@
 
 - **Antigravity CLI 1.5.30 인증 확인**. 기존 홈의 `agy login --status`는 종료 코드 0, 격리 홈은 1이었다. 해당 프로필의 프로젝트 훅 시험은 인증 단계에서 종료되어 수신 0건이었다. 후속 시험에서는 agy의 Gemini 제공자 설정으로 로컬 모의 모델을 지정해 실제 훅 수신과 렌더링을 확인했다. [격리 조건과 재시험](#antigravity-인증-격리-재시험)
 - **Antigravity 훅과 애드워드 상태 처리 모의**. 빈 프로필에서는 설치가 보류됐다. 격리된 설정을 준비한 뒤 명령 훅 4개를 등록했고 재등록에서는 같은 4개를 건너뛰었다. 별도 훅 그룹과 기존 상태줄을 보존했다. 끄기에서는 이벤트 수신을 무시하고 해당 세션을 정리했으며 설정 바이트를 비교했다. 다시 켜면 새 요청을 수신했다. 제거 시 관리 그룹 1개를 제거하고 기존 그룹·상태줄을 확인했다. 제거 직전 백업을 검사했고, 마지막에 테스트 설정을 백업과 바이트 단위로 일치시켰다.
-- **초기 설치 제약**. 첫 Gemini CLI 임시 설치는 `ENOSPC`로 실패했다. 여유 공간 확보 후 공식 npm 배포본 0.73.0과 Electron 41.10.2를 정상 설치했다. 호스트 기존 `agent`의 배너는 Grok 1.0.112로 표시됐고, 공식 Cursor 보관 파일에서 분리해 실행한 `cursor-agent`와 `agent`는 모두 2026.12.10-bbb5732였다.
+- **초기 설치 제약**. 첫 Gemini CLI 임시 설치는 `ENOSPC`로 실패했다. 여유 공간 확보 후 공식 npm 배포본 0.73.0과 Electron 41.10.2를 정상 설치했다. 이번 재실행에서도 같은 0.73.0 바이너리로 수명주기 이벤트와 Chromium 프레임을 다시 확인했다. 호스트 기존 `agent`의 배너는 Grok 1.0.112로 표시됐고, 공식 Cursor 보관 파일에서 분리해 실행한 `cursor-agent`와 `agent`는 모두 2026.12.10-bbb5732였다.
 - **Claude Code 2.1.346·Codex CLI 0.177.4 실기**. 격리 설정으로 각 한 번 합성 요청을 시도했다. 둘 다 인증이 필요해 요청을 완료하지 못했다. 훅과 비교군 활동의 판정 근거는 아래 모의 시험에 있다.
 - **동시성·광고 분리 모의**. 실제 훅 스크립트 두 종류에서 세 개의 합성 세션을 로컬로 송신했다. 두 종류가 같은 합성 ID를 써도 별개 세션이었고 Gemini 종료로 해당 세션만 제거됐다. 선택 훅 실행 중 격리 광고 데이터 디렉터리가 비어 있었다. 별도 격리 디렉터리에서 CLI 활동 시작을 두 번 순차 호출한 뒤 하나를 종료해도 활성 상태가 유지됐으며, 둘 다 종료하면 strict 활동이 즉시 비활성으로 돌아왔다. 배포 CLI의 로컬 활동 훅만 호출했다.
-- **Windows 대체 근거**. 접근 가능한 Windows 실행 환경과 PowerShell을 발견하지 못했다. macOS에서 Windows 대상 명령 생성 및 제거 스크립트 배선 테스트를 실행했다. Windows 쉘 실행이 필요한 테스트는 건너뛰었다. 제품의 Windows 지원 여부와 이번에 실기로 확인한 범위는 아래 행별로 구분한다.
+- **Windows 대체 근거**. 접근 가능한 Windows 실행 환경과 PowerShell을 발견하지 못했다. 이번 재확인에서도 Wine, Parallels, UTM, VMware, `pwsh`가 없었다. 로컬 `ssh`는 있으나 Windows 대상에는 접속하지 않았다. macOS에서 Windows 대상 명령 생성 및 제거 스크립트 배선 테스트를 실행했다. Windows 쉘 실행이 필요한 테스트는 건너뛰었다. 제품의 Windows 지원 여부와 이번에 실기로 확인한 범위는 아래 행별로 구분한다.
 
 ### macOS 실제 프로세스와 로컬 모의 모델
 
@@ -18,13 +18,15 @@
 | 실제 프로세스 | 수신한 이벤트와 애드워드 상태 | 화면 관찰 |
 | --- | --- | --- |
 | Antigravity 1.5.30 | `UserPromptSubmit` 생각 → `AfterAgent` 대기 → `Stop` 완료 요청. 완료 후 세션은 대기 | Chromium에서 생각·대기·완료 프레임 확인 |
-| Gemini CLI 0.73.0 | `SessionStart` 대기 → 제출 생각 → 도구 전후 작업 → `AfterAgent` 대기 → `SessionEnd` 제거. 모의 모델이 테스트 폴더 안의 읽기 전용 파일 검색을 선택했고, 실제 CLI가 실행했다 | 대기·생각·작업·대기 프레임 확인 |
+| Gemini CLI 0.73.0 | `SessionStart` 대기 → 제출 생각 → 도구 전후 작업 → `AfterAgent` 대기 → `SessionEnd` 제거. 모의 모델이 테스트 폴더 안의 읽기 전용 파일 검색을 선택했고, 실제 CLI가 실행했다. 재실행의 도구 없는 요청에서는 `PreCompress`가 세션을 생각에 둔 채 전역 대기로 전달됐다 | 대기·생각·작업·대기 프레임 확인. 재실행에서도 대기·생각 프레임 확인 |
 | Copilot CLI 1.0.125 | `sessionStart` 대기 → `userPromptSubmitted` 생각 → `agentStop` 완료 요청 → `sessionEnd` 수신 | 생각·완료 프레임 확인 |
 | Qwen Code 0.30.0 | `SessionStart`, `UserPromptSubmit`, `Stop` 수신. 세션은 작업 제출 후 대기로 돌아감 | 생각·완료 프레임 확인 |
 | MiMo Code 0.1.18 | 플러그인의 `SessionStart`, `UserPromptSubmit`, `Stop` 수신. 사용자 지정 모델 호출은 성공 | 대기·생각·완료 프레임 확인 |
-| Pi 1.10.0 | 대화형 PTY에서 확장으로 `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd` 수신. 종료 때 세션 제거 | IPC 상태 전환 확인, 프레임은 미확인 |
+| Pi 1.10.0 | 대화형 PTY에서 확장으로 `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd` 수신. 종료 때 세션 제거. 격리망에서 fd·ripgrep 다운로드는 실패했으나 모의 모델 응답은 완료 | 생각·주목·대기 프레임 확인 |
 | Kimi Code 2.9.1 | `SessionStart`, `UserPromptSubmit`, `Stop` 수신. 이번 요청에는 권한을 요구하는 도구가 없었음 | 대기·생각·완료 프레임 확인 |
 | Claude Code 2.1.346 | `SessionStart`, `UserPromptSubmit`, `SessionEnd` 수신. 모델 1회 응답, `Stop` 수신은 관찰 안 됨 | 생각·대기 프레임 확인 |
+| CodeBuddy 2.191.1 | 계정 로그인 전에 `SessionStart` 대기, `UserPromptSubmit` 생각, `Stop` 수신. 모델 호출은 0. 로그인 안내로 종료 | 생각 프레임 확인 |
+| Codex CLI 0.177.4 | 격리 프로필에 명령별 `trusted_hash`를 기록한 뒤 `SessionStart`, `UserPromptSubmit`, `Stop` 수신. 응답은 모의 Responses API | 생각·대기 프레임 확인 |
 
 프레임 확인은 숨겨진 테스트 창으로 제품의 `index.html`, `preload.js`, 기본 테마를 로드하고 실제 IPC를 보낸 뒤 실행했다. 해당 SVG가 활성 렌더 요소에 로드된 상태에서 Chromium 프레임을 캡처할 수 있는지 확인했다. OS의 배포 앱 창 배치, 실제 사용자 HUD, 승인 버튼 동작은 미검증이다. [재현 스크립트](claw-292-local-model-smoke.cjs)
 
@@ -54,13 +56,13 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 | Antigravity CLI | Windows | 미측정 / 미검증. Windows와 격리 계정 필요 | Windows 명령 생성 모의 | Windows 실기 미검증 |
 | Gemini CLI | macOS | 0.73.0 / 로컬 실측 통과. 공식 모델과 배포 창 재시험 필요 | 공식 npm 설치. 실제 도구 훅과 완료→대기, 종료, Chromium 프레임 확인 | 훅 8개 등록·재등록·제거, 기존 훅과 바이트 복구 확인 |
 | Gemini CLI | Windows | 미측정 / 미검증. Windows와 Gemini CLI 필요 | Windows 명령 생성 모의, 완료→대기는 macOS 모의 근거 | Windows 실기 미검증 |
-| Cursor Agent | macOS | 2026.12.10-bbb5732 / 공식 서비스 인증 필요 | 공식 보관 파일의 두 실행 이름 확인. 출력 모드가 인증에서 종료, 수신 0. 오류 종료의 상태 매핑은 정적 | 훅 11개 등록·재등록·제거와 복구 확인 |
+| Cursor Agent | macOS | 2026.12.10-bbb5732 / 공식 서비스 인증 필요 | 공식 보관 파일의 두 실행 이름 확인. 루프백 `CURSOR_API_ENDPOINT`와 픽스처 키는 세션 전에 거절됐고 수신 0. 오류 종료의 상태 매핑은 정적 | 훅 11개 등록·재등록·제거와 복구 확인 |
 | Cursor Agent | Windows | 미측정 / 미검증. Windows와 Cursor CLI 필요 | Windows 명령 생성 모의, 오류 종료는 정적 | Windows 실기 미검증 |
 | GitHub Copilot CLI | macOS | 1.0.125 / 로컬 실측 통과. 공식 서비스와 승인 재시험 필요 | 공식 ARM64 실행 파일. 오프라인 제공자로 실제 시작·제출·완료·종료 및 Chromium 프레임 확인 | 훅 11개 등록·재등록·제거와 복구 확인 |
 | GitHub Copilot CLI | Windows | 미측정 / 미검증. Windows와 Copilot CLI 필요 | Windows 명령 형식 모의 | Windows 실기 미검증 |
-| OpenCode | macOS | 2.5.1 및 1.19.6 / 송신 미검증 | 2.5.1의 독립 루프백 서버에서 실제 세션 생성 HTTP 200, 훅 수신 0. 일반 CLI 요청은 격리 전송 오류, 1.19.6은 제한시간 내 응답 없음 | 플러그인 등록·재등록·설정 복구. v2 API 경로와 제품 플러그인 로딩을 재확인 |
+| OpenCode | macOS | 2.5.1 및 1.19.6 / 송신 미검증 | 2.5.1은 모의 모델 응답까지 완료. 제품 플러그인은 로드 직후 기본 내보내기가 객체가 아니라는 스키마 오류로 거부, 수신 0. 1.19.6은 40초 내 응답 없음 | 플러그인 등록·재등록·설정 복구. v2는 `id`와 `effect` 또는 `setup`이 있는 객체 정의를 요구 |
 | OpenCode | Windows | 미측정 / 미검증. Windows와 OpenCode 필요 | 공용 플러그인 모의 | Windows 실기 미검증 |
-| CodeBuddy | macOS | 2.191.1 / 미검증 | 공식 WorkBuddy Code CLI npm 패키지. 격리 중 자체 루프백 연결이 EPERM, 수신 0. 제품 설정 디렉터리의 실제 읽기 경로 재확인 필요 | CodeBuddy 설정에 훅 9개 등록·재등록·제거와 복구 확인 |
+| CodeBuddy | macOS | 2.191.1 / 훅 실측 일부 통과. 계정 로그인 필요 | 로그인 안내로 모델 호출 전에 종료. 그 전에 `SessionStart`·`UserPromptSubmit`·`Stop`과 생각 프레임 확인 | CodeBuddy 설정에 훅 9개 등록·재등록·제거와 복구 확인 |
 | CodeBuddy | Windows | 미측정 / 미검증. Windows와 CodeBuddy 필요 | 설치기 모의 | Windows 실기 미검증 |
 | WorkBuddy | macOS | 5.7.7 / 번들 확인. 전용 계정과 데스크톱 실행 필요 | 공식 ARM64 DMG를 읽기 전용으로 마운트해 실행 파일과 번들 버전 확인. 프로세스는 미실행 | 레거시·신규 경로의 설치기 모의. DMG 마운트 해제 확인 |
 | WorkBuddy | Windows | 미측정 / 미검증. Windows와 WorkBuddy 필요 | 설치·훅 모의 | Windows 실기 미검증 |
@@ -70,7 +72,7 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 | Kimi Code | Windows | 미측정 / 미검증. Windows와 신형·구형 Kimi 필요 | 설정·지연 추론 모의 | Windows 실기 미검증 |
 | Qwen Code | macOS | 0.30.0 / 로컬 실측 통과. 공식 모델·승인 재시험 필요 | 공식 npm 설치, 시작·제출·완료 및 Chromium 프레임 확인 | 훅 8개 등록·재등록·제거 및 복구 확인. CLI가 훅 외 설정도 기록함 |
 | Qwen Code | Windows | 미측정 / 미검증. Windows와 Qwen Code 필요 | 설치·훅 모의 | Windows 실기 미검증 |
-| CodeWhale | macOS | 0.10.5 / 송신 미검증 | 공식 macOS 바이너리에서 모의 모델 응답에 성공했으나 수신 0. 실행 모드별 훅 설정 로드를 재확인 | 훅 7개 제거, 기존 TOML 값 보존. hooks 테이블 잔존, 백업으로 바이트 복구 |
+| CodeWhale | macOS | 0.10.5 / 송신 미검증 | 공식 macOS 바이너리에서 모의 모델 응답에 다시 성공. 절대 경로 Node로 훅을 등록해도 이름 있는 이벤트는 0. 렌더러 attention은 이벤트와 연결하지 않음 | 훅 7개 제거, 기존 TOML 값 보존. hooks 테이블 잔존, 백업으로 바이트 복구 |
 | CodeWhale | Windows | 미측정 / 미검증. Windows와 CodeWhale 필요 | 설치·훅 모의 | Windows 실기 미검증 |
 | Qoder CLI | macOS | 1.1.111 / 테스트 계정 로그인 필요 | 공식 npm 호환 배포본. 로그인에서 차단, 수신 0 | 훅 10개 등록·재등록·제거. 제거 뒤 훅 설정에 차이가 남아 백업으로 바이트 복구 |
 | Qoder CLI | Windows | 미측정 / 미검증. Windows와 Qoder 및 실제 훅 쉘 필요 | Git Bash·cmd 명령 형태 모의 | Windows 실기 미검증 |
@@ -80,15 +82,15 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 | QoderWork | Windows | 미측정 / 미검증. Windows와 QoderWork 필요 | 설치·훅 모의 | Windows 실기 미검증 |
 | MiMo Code | macOS | 0.1.18 / 로컬 실측 통과. 공식 서비스와 승인 재시험 필요 | 공식 macOS ARM64 바이너리. 실제 플러그인의 시작·제출·완료 및 Chromium 프레임 확인 | 플러그인 등록·재등록·제거와 복구 확인 |
 | MiMo Code | Windows | 미측정 / 미검증. Windows와 MiMo Code 필요 | 공용 플러그인 모의 | Windows 실기 미검증 |
-| Pi | macOS | 1.10.0 / 대화형 로컬 실측 통과. 외부 모델과 배포 창 재시험 필요 | 공식 npm 패키지와 PTY. 시작·제출·완료·종료 수신 | 호스트 확장 등록·재등록·제거와 테스트 설정 복구 확인 |
+| Pi | macOS | 1.10.0 / 대화형 로컬 실측 통과. 외부 모델과 배포 창 재시험 필요 | 공식 npm 패키지와 PTY. 시작·제출·완료·종료 수신, Chromium 생각·주목·대기 프레임 확인 | 호스트 확장 등록·재등록·제거와 테스트 설정 복구 확인 |
 | Pi | Windows | 미측정 / 미검증. Windows와 Pi TUI 필요 | 확장 코어 모의 | Windows 실기 미검증 |
-| OpenClaw | macOS | 2026.12.10 / 미검증 | 공식 npm과 임시 Node 24.22.1. 로컬 agent 요청이 제한시간 내 모델에 도달하지 않음, 수신 0 | 플러그인 링크 등록·재등록·제거와 복구 확인 |
+| OpenClaw | macOS | 2026.12.10 / 미검증 | 공식 npm과 임시 Node. 제품 플러그인 로드가 `Spawn broker readiness deadline exceeded`로 실패, 수신 0. 모델 호출 없음 | 플러그인 링크 등록·재등록·제거와 복구 확인 |
 | OpenClaw | Windows | 미측정 / 미검증. Windows와 로컬 TUI 필요 | 플러그인 모의 | Windows 실기 미검증 |
-| Hermes Agent | macOS | v1.0.3 소스 태그 / 실행 미검증 | macOS ARM64에서 공식 소스 설치 시 Python 3.14의 Pillow·browser-harness 고정 버전 충돌. 실행 버전 확인 전 차단 | Python 플러그인 설치기 모의, 실제 CLI 로드·제거 미검증 |
+| Hermes Agent | macOS | v1.0.3 소스 태그 / 실행 미검증 | Python 3.14 설치는 Pillow·browser-harness 충돌로 중단. 임시 Python 3.12 환경은 `hermes --version`에서 v1.0.3을 출력했으나 `ruamel`이 없어 도움말과 세션이 시작되지 않음 | Python 플러그인 설치기 모의, 실제 CLI 로드·제거 미검증 |
 | Hermes Agent | Windows | 미측정 / 미검증. Windows의 공식 지원과 Python 플러그인 실행 조건부터 확인 | 플러그인 모의 | Windows 실기 미검증 |
 | Claude Code | macOS | 2.1.346 / 로컬 실측 일부 통과. 공식 계정과 완료·권한 재시험 필요 | 로컬 모의 모델에서 시작·제출·종료, Chromium 프레임 확인. Stop 미관찰 | 훅 15개 등록·재등록·제거와 복구 확인. CLI 활동 비교는 기존 모의 근거 |
 | Claude Code | Windows | 미측정 / 미검증. Windows와 Claude Code 필요 | 설치 및 해제 배선 검사, PowerShell 실행 미검증 | Windows 실기 미검증 |
-| Codex CLI | macOS | 0.177.4 / 공식 훅 수신 미검증 | 모의 Responses API에서 요청 완료, 공식 훅 수신 0. 테스트 프로필에서 공식 훅 신뢰 확인 필요 | 훅 6개 등록·재등록·제거와 복구 확인. CLI 활동 비교는 기존 모의 근거 |
+| Codex CLI | macOS | 0.177.4 / 로컬 실측 일부 통과. 사용자 프로필의 `/hooks` 검토와 공식 계정은 재시험 | 격리 프로필에 설치기 훅과 시험용 기존 명령의 `trusted_hash`를 기록한 뒤 시작·제출·완료 수신과 Chromium 프레임 확인. 응답은 모의 Responses API. 사용자 홈 설정은 변경하지 않음 | 훅 6개 등록·재등록·제거와 복구 확인. CLI 활동 비교는 기존 모의 근거 |
 | Codex CLI | Windows | 미측정 / 미검증. Windows와 Codex 및 훅 신뢰 필요 | PowerShell 명령 생성 및 라우팅 모의 | Windows 실기 미검증 |
 
 ## 연결 안내용 기능 목록
@@ -173,13 +175,21 @@ Google 문서에서 agy는 프로젝트 루트의 `.agents/hooks.json`, 홈의 `
 
 1. macOS의 임시 디렉터리에 공식 Gemini CLI 0.73.0을 `npm install --prefix "$QA_PREFIX" --no-save @google/gemini-cli@0.73.0`로 설치하거나, 설치된 agy 1.5.30 실행 파일을 준비한다. `QA_AGENT`에 해당 절대 경로를 넣는다. `QA_PROMPT`에는 한 줄 답변을 요청하는 무해한 합성 입력을 넣는다.
 2. 저장소 루트에서 `node docs/qa/claw-292-local-model-smoke.cjs gemini`를 실행한다. Antigravity 재현은 마지막 인자를 `agy`로 바꾼다. 시험용 포트 23334와 24392 중 하나라도 사용 중이면 실행을 중단한다. Gemini는 격리 홈의 신뢰 파일에 이 시험에서 만든 빈 작업 폴더만 등록한다.
-3. 화면 경로까지 확인하려면 `apps/client-desktop`에서 `npm ci`로 Electron을 검증 설치한다. `QA_NODE`를 Node.js 실행 파일의 절대 경로로 지정하고, 저장소 루트에서 `apps/client-desktop/node_modules/.bin/electron docs/qa/claw-292-local-model-smoke.cjs gemini` 또는 `agy`를 실행한다. 각 훅 이벤트의 요청 상태·세션 상태, 로컬 모델 요청 횟수, 캡처가 확인된 프레임 상태만 출력한다. 스크립트가 종료되면 테스트 설정을 복원하고 전용 홈·브라우저 프로필을 제거한다.
+3. 화면 경로까지 확인하려면 `apps/client-desktop`에서 `npm ci`로 Electron을 검증 설치한다. `QA_NODE`를 Node.js 실행 파일의 절대 경로로 지정하고, 저장소 루트에서 `apps/client-desktop/node_modules/.bin/electron docs/qa/claw-292-local-model-smoke.cjs gemini` 또는 `agy`를 실행한다. Electron이 부모 프로세스일 때는 훅 명령의 Node도 그 절대 경로여야 한다. 각 훅 이벤트의 요청 상태·세션 상태, 로컬 모델 요청 횟수, 캡처가 확인된 프레임 상태만 출력한다. 스크립트가 종료되면 테스트 설정을 복원하고 전용 홈·브라우저 프로필을 제거한다.
+
+### Codex 격리 프로필의 훅 신뢰
+
+Codex는 `hooks.json`에 명령을 적어도 `[hooks.state]`의 `trusted_hash`가 없으면 그 명령을 실행하지 않는다. 이번 실측은 사용자 홈이 아니라 임시 `CODEX_HOME`에서만 했다. 설치기가 쓴 명령과 시험용 기존 명령마다 격리 `config.toml`에 신뢰 해시를 기록한 뒤 `SessionStart`·`UserPromptSubmit`·`Stop`이 들어왔다. 사용자 프로필에서 같은 확인을 하려면 Codex TUI의 `/hooks`로 그 명령을 검토한다. 기존 홈의 해시나 설정을 복사하지 않는다.
+
+### OpenCode 2 플러그인 로드
+
+2.5.1은 등록된 플러그인 경로를 읽은 뒤 기본 내보내기가 함수이면 거부한다. 로그의 요구 형태는 `id`와 `effect` 또는 `setup`이 있는 객체다. 이 거부가 난 실행에서는 모의 모델 응답만 있고 오버레이 이벤트는 0건이다. 1.19.6은 같은 격리에서 40초 안에 응답하지 않았다.
 
 ### 전체 테스트 메모
 
-| 검사 | Electron 실행 파일이 없었던 첫 검사 | Electron 41.10.2 설치 후 |
-| --- | --- | --- |
-| 전체 `npm test` | 5,199건 중 통과 5,148건, 실패 32건, 건너뜀 19건 | 5,474건 중 통과 5,435건, 실패 20건, 건너뜀 19건 |
-| 연동 중심 | 942건 중 통과 930건, 실패 0건, 건너뜀 12건 | 942건 중 통과 930건, 실패 0건, 건너뜀 12건 |
+| 검사 | Electron 실행 파일이 없었던 첫 검사 | Electron 41.10.2 설치 후 | 이번 재실행 |
+| --- | --- | --- | --- |
+| 전체 `npm test` | 5,199건 중 통과 5,148건, 실패 32건, 건너뜀 19건 | 5,474건 중 통과 5,435건, 실패 20건, 건너뜀 19건 | 5,474건 중 통과 5,435건, 실패 20건, 건너뜀 19건 |
+| 연동 중심 | 942건 중 통과 930건, 실패 0건, 건너뜀 12건 | 942건 중 통과 930건, 실패 0건, 건너뜀 12건 | 훅·설치·플러그인 파일 69개, 1,431건 중 통과 1,419건, 실패 0건, 건너뜀 12건 |
 
-제품 소스의 변경 없이 Electron 의존성을 설치하고 전체를 재실행했다. 모듈 초기화 오류가 사라져 이전에는 로드하지 못한 테스트도 실행됐다. 남은 실패 20건은 테마 SVG/좌표 5건, Codex Pet 시작 테마 검사 1건, Windows 빌드 명령 기대값 1건, 상태·스냅샷·DND·테마 전환 검사 13건이다. Windows PowerShell 전용 실행 테스트는 macOS에서 계속 건너뛰었다. [테마 테스트](../../apps/client-desktop/test/hit-geometry.test.js) · [부팅 테마](../../apps/client-desktop/test/main-codex-pet-theme-sync.test.js) · [패키징](../../apps/client-desktop/test/package-build-config.test.js) · [상태](../../apps/client-desktop/test/state.test.js)
+제품 소스의 변경 없이 Electron 의존성을 설치하고 전체를 재실행했다. 이번 재실행의 전체 결과는 그 숫자와 같다. 모듈 초기화 오류가 사라져 이전에는 로드하지 못한 테스트도 실행됐다. 남은 실패 20건은 테마 SVG/좌표 5건, Codex Pet 시작 테마 검사 1건, Windows 빌드 명령 기대값 1건, 상태·스냅샷·DND·테마 전환 검사 13건이다. 연동 파일만 다시 모은 실행도 실패가 없었다. 건너뜀 12건은 이전과 같다. Windows PowerShell 전용 실행 테스트는 macOS에서 계속 건너뛰었다. [테마 테스트](../../apps/client-desktop/test/hit-geometry.test.js) · [부팅 테마](../../apps/client-desktop/test/main-codex-pet-theme-sync.test.js) · [패키징](../../apps/client-desktop/test/package-build-config.test.js) · [상태](../../apps/client-desktop/test/state.test.js)
