@@ -4,7 +4,7 @@
 
 ## 관찰 결과
 
-- **Antigravity CLI 1.5.30 실기**. 격리 홈에서 `agy usage`와 새 합성 요청을 실행했다. 두 실행 모두 종료 코드 1과 인증 필요 응답을 반환했고, 요청 중 테스트 수신기에 도달한 오버레이 이벤트는 0건이었다. 기존 로그인 환경의 자격을 가져오지 않았다. 인증된 격리 테스트 계정이 있어야 실제 훅 송신과 화면을 재시험할 수 있다.
+- **Antigravity CLI 1.5.30 실기**. 기존 홈의 `agy login --status`는 종료 코드 0, 격리 홈은 1이었다. 새 빈 작업 폴더에 프로젝트 훅과 세션 설정을 넣어도 격리 홈의 합성 요청은 인증 단계에서 종료 코드 1을 반환했다. 프로젝트 훅 실행 및 테스트 수신 이벤트는 0건이다. [격리 조건과 재시험](#antigravity-인증-격리-재시험)
 - **Antigravity 훅과 애드워드 상태 처리 모의**. 빈 프로필에서는 설치가 보류됐다. 격리된 설정을 준비한 뒤 명령 훅 4개를 등록했고 재등록에서는 같은 4개를 건너뛰었다. 별도 훅 그룹과 기존 상태줄을 보존했다. 끄기에서는 이벤트 수신을 무시하고 해당 세션을 정리했으며 설정 바이트를 비교했다. 다시 켜면 새 요청을 수신했다. 제거 시 관리 그룹 1개를 제거하고 기존 그룹·상태줄을 확인했다. 제거 직전 백업을 검사했고, 마지막에 테스트 설정을 백업과 바이트 단위로 일치시켰다.
 - **Gemini CLI 설치 시도**. 기존 실행 파일을 찾지 못했다. 임시 npm 설치 중 디스크 용량 오류(`ENOSPC`)가 있었으며 실행 가능한 버전을 확인하지 못했다. 실패한 Gemini 설치물과 이 작업 전용 캐시를 정리했다. 모의 `AfterAgent`는 대기로 돌아왔고, 완료 애니메이션용 이벤트를 보내지 않았다.
 - **Cursor·Copilot·OpenCode 발견 검사**. `cursor-agent`, `copilot`, `opencode` 실행 파일을 찾지 못했다. 현 기기의 `agent` 1.0.112는 버전 배너에서 Grok으로 확인됐다. 나머지 설치는 디스크 제약을 고려해 보류했다.
@@ -34,7 +34,7 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 
 | 에이전트 | OS | 확인한 에이전트 버전 / 실기 판정·재시험 조건 | 실제 관찰·증빙 | 설정 보존·해제 |
 | --- | --- | --- | --- | --- |
-| Antigravity CLI | macOS | 1.5.30 / 미검증. 격리 계정 인증 필요 | 실기 요청 인증 단계 종료, 수신 0. 모의 수신·작업 지속·오류·3세션은 위 표 | 모의 통과. 관리 그룹 제거와 바이트 복구 확인 |
+| Antigravity CLI | macOS | 1.5.30 / 미검증. 전용 테스트 프로필을 별도로 인증해야 함 | 프로젝트 훅을 둔 격리 요청은 인증 단계에서 종료, 수신 0. 모의 수신·작업 지속·오류·3세션은 위 표 | 기존 홈 훅·설정 바이트 동일. 모의에서 관리 그룹 제거와 테스트 설정 복구 확인 |
 | Antigravity CLI | Windows | 미측정 / 미검증. Windows와 격리 계정 필요 | Windows 명령 생성 모의 | Windows 실기 미검증 |
 | Gemini CLI | macOS | 미측정 / 미검증. 설치 공간과 테스트 자격 필요 | 설치 시도 용량 제약. 모의 완료→대기와 종료 통과 | 모의 설치기 보존·재등록, 실기 제거 미검증 |
 | Gemini CLI | Windows | 미측정 / 미검증. Windows와 Gemini CLI 필요 | Windows 명령 생성 모의, 완료→대기는 macOS 모의 근거 | Windows 실기 미검증 |
@@ -81,7 +81,7 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 
 | 에이전트 | 연결 방식·조건 | 예상 상태·이벤트 | 알림·결정 |
 | --- | --- | --- | --- |
-| Antigravity CLI | `.gemini/config/hooks.json` 명령 훅, 별도 상태줄 설정 | `PreInvocation` 생각, `PostToolUse` 작업/오류, `PostInvocation` 대기, `Stop` 완료/오류/작업 지속 | 등록된 일반 알림·결정 미지원. 권한은 agy에서 결정 |
+| Antigravity CLI | 오버레이 설치기는 `.gemini/config/hooks.json` 명령 훅과 별도 상태줄 설정 사용. agy는 프로젝트 명령 훅도 지원 | `PreInvocation` 생각, `PostToolUse` 작업/오류, `PostInvocation` 대기, `Stop` 완료/오류/작업 지속 | 등록된 일반 알림·결정 미지원. 권한은 agy에서 결정 |
 | Gemini CLI | `.gemini/settings.json` 명령 훅 | `SessionStart` 대기, `BeforeAgent` 생각, 도구 전후 작업/오류, `AfterAgent` 대기, `SessionEnd` 종료. 일반 완료 애니메이션 미지원 | `Notification` 표시. 오버레이 결정 미지원 |
 | Cursor Agent | `.cursor/hooks.json` 명령 훅 | 시작·제출·도구 전후, `stop` 완료 또는 상태가 오류면 오류, 종료 및 서브 작업 | 일반 알림·결정 미지원 |
 | GitHub Copilot CLI | Copilot 홈 `hooks/hooks.json` 명령 훅 | `sessionStart`, `userPromptSubmitted`, 도구 전후, `agentStop`, `errorOccurred`, `sessionEnd`, 서브 시작/종료 | 일반 알림 미지원. `permissionRequest` 결정, 기존 권한 훅과의 충돌 조건 있음 |
@@ -125,6 +125,17 @@ v0.2.18의 실제 명령 훅 → 격리 루프백 수신기 → 제품의 `serve
 | Codex CLI | **CLI 활동 지원**. `UserPromptSubmit` → `Stop`/`SessionEnd`. 실행 버전의 공식 종료 발생과 강제 종료 보완은 재확인 |
 
 ## 재현 절차
+
+### Antigravity 인증 격리 재시험
+
+Google 문서에서 agy는 프로젝트 루트의 `.agents/hooks.json`, 홈의 `.gemini/config/hooks.json`, 플러그인 훅을 지원한다. 로드된 훅은 TUI의 `/hooks`에서 읽기 전용으로 확인할 수 있다. `--settings`는 세션의 `settings.json` 키를 덮어쓰는 옵션이다. CLI는 `settings.json`의 `hooks` 키를 로드하지 않는다. 프로젝트 훅이나 세션 설정으로 전역 훅을 제외하는 방법은 공식 문서에서 확인되지 않았다. [Google Antigravity 훅](https://antigravity.google/docs/hooks/?tab=cli) · [CLI 설정](https://antigravity.google/docs/settings/?tab=cli)
+
+실측한 기존 프로필에는 활성 수명주기 훅 그룹이 하나 있었다. 기존 홈은 로그인 상태 확인에만 사용했다. 별도 홈과 빈 작업 폴더에서 `.agents/hooks.json`에 로컬 표식만 쓰는 훅을 두고, 파일로 전달한 `--settings`와 함께 합성 요청을 보냈다. 자격이 없는 새 홈에서는 훅 표식 없이 인증 단계에서 종료했다. 기존 전역 훅 파일과 CLI 설정 파일은 전후 바이트가 일치했다. 인증된 모델 실행, 실제 agy 훅의 오버레이 수신, 애드워드 화면은 모두 미검증이다. [CLI 로그인 상태 확인](https://antigravity.google/docs/install/#signing-in-and-checking-status-from-the-shell)
+
+1. 전용 macOS 테스트 VM에서 agy 1.5.30을 실행한다. 승인된 테스트 계정으로 정상 로그인한 뒤 같은 환경의 `agy login --status`가 0인지 확인한다. VM에 기존 사용자의 홈이나 키체인을 연결하지 않는다.
+2. 빈 작업 폴더의 `.agents/hooks.json`에 v0.2.18 태그의 [Antigravity 설치기](../../apps/client-desktop/hooks/antigravity-install.js)로 생성한 관리 그룹을 넣는다. 설치기의 `configPath` 옵션을 프로젝트 파일로 지정하면 테스트 전역 훅에 중복 등록할 필요가 없다. agy TUI의 `/hooks`에서 테스트 그룹만 활성 상태인지 확인한다. 다른 전역·플러그인 수명주기 훅이 활성이라면 요청을 시작하기 전에 테스트 프로필을 다시 준비한다.
+3. VM에서 v0.2.18 테스트 오버레이 또는 같은 태그의 상태 처리기를 포함한 전용 루프백 수신기 한 개만 시작한다. 해당 프로필의 런타임 포트와 수신 포트를 맞추고, `CLAWAD_DATA`는 VM 전용 빈 디렉터리로 지정한다. 호스트 오버레이로 포트를 전달하거나 테스트 VM에서 수거기를 실행하지 않는다.
+4. 같은 작업 폴더에서 `agy --mode plan --disable-slash-commands --print "$QA_PROMPT" --print-timeout 20s`로 도구 없는 합성 요청 한 건을 보낸다. `QA_PROMPT`에는 파일이나 도구 호출을 요구하지 않는 짧은 입력을 지정한다. `PreInvocation` → `UserPromptSubmit`, `PostInvocation` → `AfterAgent`, `Stop`과 그때의 세션 상태를 각각 확인한다. 이벤트가 들어와도 실제 앱 창을 관찰한 경우에만 애드워드 화면 결과를 별도로 기록한다.
 
 ### macOS·Windows 실기 재시험
 
