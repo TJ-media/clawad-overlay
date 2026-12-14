@@ -299,11 +299,16 @@
 
   function agentDetails(a, open = false, manual = false) {
     if (!discovery) return null;
+    const description = discovery.describeAgent(a.agentId, a.capabilities, a.detection, i18n, a);
+    if (!description) return null;
+    const technical = discovery.buildTechnicalDetails(document, i18n,
+      [...description.technical, ...(manual ? [i18n("discoveryPathHelp")] : [])]);
     const detail = el("details", { class: "ag-integration-detail", open: open ? "" : null },
       el("summary", {}, i18n("discoveryDetails", "Connection details")),
-      ...discovery.describeAgent(a.agentId, a.capabilities, a.detection, i18n, a).map((line) => el("p", {}, line)));
+      ...description.warnings.map((line) => el("p", { class: "agent-discovery-warning" }, line)),
+      el("p", { "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" }, description.nextStep));
     if (manual) {
-      detail.appendChild(el("p", {}, i18n("discoveryPathHelp", "Add the tool's executable or its folder.")));
+      detail.appendChild(el("p", {}, i18n("discoveryPathHelpShort", "Add an executable or folder for Claw-Ad to search.")));
       for (const [kind, key] of [["file", "discoveryChooseFile"], ["directory", "discoveryChooseDir"]]) {
         detail.appendChild(el("button", {
           class: "ag-panel-action",
@@ -314,6 +319,10 @@
         detail.appendChild(el("p", {}, `${entry.path} · ${i18n(`discoveryIssue_${entry.status}`, entry.status)}`));
       }
     }
+    detail.appendChild(technical);
+    detail.addEventListener("toggle", () => {
+      if (!detail.open) technical.open = false;
+    });
     return detail;
   }
 
@@ -886,6 +895,9 @@
     agent.lastStateAt = payload.timestamp;
     for (const node of document.querySelectorAll("[data-agent-activity]")) {
       if (node.getAttribute("data-agent-activity") === agent.agentId) node.textContent = activityText(agent);
+    }
+    for (const node of document.querySelectorAll("[data-agent-next]")) {
+      if (node.getAttribute("data-agent-next") === agent.agentId) node.hidden = !discovery.shouldShowNextStep(agent);
     }
   });
   if (api.getState) {

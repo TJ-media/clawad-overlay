@@ -3785,7 +3785,7 @@ describe("settings renderer browser environment", () => {
 
   it("keeps Agent management capability-driven for Gemini wait-for-input alerts", () => {
     const agentsSource = fs.readFileSync(path.join(SRC_DIR, "settings-tab-agents.js"), "utf8");
-    assert.ok(agentsSource.includes("if (caps.notificationHook"));
+    assert.ok(agentsSource.includes("const hasIdleAlerts = caps.notificationHook"));
     assert.ok(agentsSource.includes('flag: "notificationHookEnabled"'));
     assert.ok(!agentsSource.includes('agent.id === "gemini-cli"'));
     assert.ok(!agentsSource.includes('agent.id !== "gemini-cli"'));
@@ -4148,6 +4148,8 @@ describe("settings renderer browser environment", () => {
     harness.core.ops.requestRender({ content: true });
     const badge = harness.content.querySelector(".agent-discovery-activity");
     assert.match(badge.textContent, /Waiting for local state/);
+    const nextStep = harness.content.querySelector(".agent-discovery-next");
+    assert.strictEqual(nextStep.hidden, false);
 
     assert.strictEqual(harness.core.tabs.agents.applyAgentActivity({
       localDiscovery: true,
@@ -4155,7 +4157,53 @@ describe("settings renderer browser environment", () => {
       timestamp: 1700000000000,
     }), true);
     assert.match(badge.textContent, /Last local state received at/);
+    assert.strictEqual(nextStep.hidden, true);
     assert.deepStrictEqual(toasts, ["Integration registered."]);
+  });
+
+  it("keeps technical information collapsed within detail rows and a cancel-only review", async () => {
+    const agentId = "antigravity-cli";
+    const commands = [];
+    const harness = loadAgentsTabForTest({
+      snapshot: { agents: { [agentId]: { integrationInstalled: false, enabled: false } } },
+      agentMetadata: [{ id: agentId, name: "Antigravity CLI", eventSource: "hook", capabilities: {} }],
+      settingsAPI: {
+        command: (...args) => { commands.push(args); return Promise.resolve({ status: "ok" }); },
+      },
+    });
+    harness.core.runtime.agentInstallationHints = {
+      agents: [{ agentId, connectionPaths: ["/fixture/hooks.json"], discoveryIssue: "readOnly" }],
+    };
+    harness.core.runtime.agentInstallationHintsFetched = true;
+    harness.core.helpers.showSettingsConfirmModal = ({ content }) => {
+      const details = content.querySelector(".agent-technical-details");
+      assert.strictEqual(details.open, false);
+      assert.match(collectText(details), /\/fixture\/hooks\.json/);
+      assert.match(content.querySelector(".agent-discovery-warning").textContent, /read-only/);
+      details.open = true;
+      return Promise.resolve("cancel");
+    };
+
+    harness.core.ops.requestRender({ content: true });
+    const group = harness.content.querySelector(".agent-subgroup");
+    const header = group.querySelector(".collapsible-group-header");
+    const details = group.querySelector(".agent-technical-details");
+    header.dispatchEvent({ type: "click", bubbles: false });
+    assert.strictEqual(details.open, false);
+    assert.ok(group.querySelector(".agent-discovery-select-path"));
+    details.open = true;
+    header.dispatchEvent({ type: "click", bubbles: false });
+    header.dispatchEvent({ type: "click", bubbles: false });
+    assert.strictEqual(details.open, false);
+
+    const action = group.querySelector(".agent-integration-action");
+    let focused = false;
+    action.focus = () => { focused = true; };
+    action.dispatchEvent({ type: "click", bubbles: false });
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(commands, []);
+    assert.strictEqual(action.disabled, false);
+    assert.strictEqual(focused, true);
   });
 
   it("renders cleanup hint banners only from detector entries, not skipped default agents", () => {
@@ -4756,14 +4804,14 @@ describe("settings renderer browser environment", () => {
     });
     badge = findIntegrationBadge();
     assert.ok(badge);
-    assert.strictEqual(badge.textContent, "Not installed");
+    assert.strictEqual(badge.textContent, "Not connected");
 
     resolveHealth({ healthy: false, signature: "not-registered", reasonKey: "codexHookHealthReasonInactive" });
     await Promise.resolve();
     await Promise.resolve();
 
     badge = findIntegrationBadge();
-    assert.strictEqual(badge.textContent, "Not installed");
+    assert.strictEqual(badge.textContent, "Not connected");
     assert.strictEqual(badge.classList.contains("hook-warning"), false);
     assert.strictEqual(badge.title, "");
   });

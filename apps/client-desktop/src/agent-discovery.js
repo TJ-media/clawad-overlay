@@ -49,13 +49,9 @@
     return Number.isFinite(lastStateAt) ? "discoveryReceived" : "discoveryWaiting";
   }
 
-  function nextStep(id, t) {
-    return t(`discoveryNext_${profiles[id]?.[4] || "default"}`);
-  }
-
   function describeAgent(id, caps, detection, t, prefs = {}) {
-    const [version, evidence] = profiles[id] || [];
-    if (!version) return [];
+    const [version, evidence, , , guide = "default"] = profiles[id] || [];
+    if (!version) return null;
     const method = id === "pi" ? "extension" : ["opencode", "mimocode", "hermes", "openclaw"].includes(id)
       ? "plugin" : id === "kiro-cli" ? "profile" : id === "codex" ? "codex"
         : caps.httpHook && ["claude-code", "codebuddy"].includes(id) ? "mixed" : "hooks";
@@ -69,23 +65,58 @@
           : id !== "kimi-cli" && caps.permissionApproval ? "conditional" : "native";
     const issue = detection?.discoveryIssue;
     const trace = detection?.discoveryReason;
-    return [
+    const hasTechnicalNote = ["claude", "copilot", "gemini", "antigravity", "pi", "kimi",
+      "codebuddy", "codewhale", "opencode"].includes(guide);
+    const warnings = [
+      ...(trace === "trace" ? [t("discoveryTrace")] : []),
+      ...(issue ? [t(`discoveryIssue_${issue}`)] : []),
+      ...(detection?.permissionConflict && issue !== "permissionConflict" ? [t("discoveryIssue_permissionConflict")] : []),
+      ...(["codewhale", "opencode"].includes(guide) ? [t(`discoveryWarning_${guide}`)] : []),
+    ];
+    const approvalDetail = t(`discoveryApproval_${approval}`);
+    const technical = [
+      ...(detection?.connectionPaths?.length ? [t("discoveryFiles").replace("{paths}", detection.connectionPaths.join("\n"))] : []),
+      ...(detection?.managedEntry ? [t("discoveryEntry").replace("{entry}", detection.managedEntry)] : []),
       t(`discoveryMethod_${method}`),
       t("discoveryMacEvidence").replace("{version}", version).replace("{evidence}", t(`discoveryEvidence_${evidence}`)),
       t(["hermes", "kiro-cli"].includes(id) ? "discoveryWindowsUnknown" : "discoveryWindows"),
       t(evidence === "unverified" ? "discoveryStateUnverified" : "discoveryStateObserved"),
       t(`discoveryNotifications_${notify}`),
-      t(`discoveryApproval_${approval}`),
+      approvalDetail,
       t(["claude-code", "codex"].includes(id) ? "discoveryAdsConditional" : "discoveryAdsNone"),
       ...(detection?.adPrerequisites ? [t(`discoveryAds_${detection.adPrerequisites}`)] : []),
-      ...(trace === "trace" ? [t("discoveryTrace")] : []),
-      ...(issue ? [t(`discoveryIssue_${issue}`)] : []),
-      ...(detection?.permissionConflict && issue !== "permissionConflict" ? [t("discoveryIssue_permissionConflict")] : []),
-      ...(detection?.connectionPaths?.length ? [t("discoveryFiles").replace("{paths}", detection.connectionPaths.join(" · "))] : []),
-      ...(detection?.managedEntry ? [t("discoveryEntry").replace("{entry}", detection.managedEntry)] : []),
+      ...(detection?.matches?.length > 1 ? detection.matches : []),
+      ...(hasTechnicalNote ? [t(`discoveryTechnical_${guide}`)] : []),
       t("discoveryRemoveHelp"),
-      nextStep(id, t),
     ];
+    return {
+      nextStep: t(`discoveryNext_${["codewhale", "opencode"].includes(guide) ? "default" : guide}`),
+      warnings,
+      approvalNotice: approval === "native" ? t("discoveryApprovalInTool")
+        : approval === "conflict" ? "" : approvalDetail,
+      technical,
+    };
+  }
+
+  function shouldShowNextStep({ installed, enabled, lastStateAt }) {
+    return !installed || (enabled && !Number.isFinite(lastStateAt));
+  }
+
+  function buildTechnicalDetails(document, t, lines) {
+    const details = document.createElement("details");
+    details.className = "agent-technical-details";
+    const summary = document.createElement("summary");
+    summary.textContent = t("discoveryTechnicalDetails");
+    details.appendChild(summary);
+    const body = document.createElement("div");
+    body.className = "agent-technical-body";
+    for (const line of lines) {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = line;
+      body.appendChild(paragraph);
+    }
+    details.appendChild(body);
+    return details;
   }
 
   function operationError(result, t) {
@@ -96,7 +127,8 @@
     return [issue && t(`discoveryIssue_${issue}`), message].filter(Boolean).join(" ");
   }
 
-  const api = { profiles, isCandidate, classifyAgent, shouldSuggestCleanup, matchesAgentName, connectionStatus, describeAgent, operationError };
+  const api = { profiles, isCandidate, classifyAgent, shouldSuggestCleanup, matchesAgentName, connectionStatus,
+    describeAgent, shouldShowNextStep, buildTechnicalDetails, operationError };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.ClawadAgentDiscovery = api;
 })(typeof window === "undefined" ? null : window);

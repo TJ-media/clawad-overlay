@@ -629,7 +629,7 @@
       ? t("agentIntegrationWorking")
       : t("discoveryReviewAll");
     installBtn.disabled = !!agentHintActionPending;
-    installBtn.addEventListener("click", () => installRecommendedHints(agentIds));
+    installBtn.addEventListener("click", () => installRecommendedHints(agentIds, installBtn));
 
     const dismissBtn = document.createElement("button");
     dismissBtn.type = "button";
@@ -692,7 +692,7 @@
     return Promise.resolve();
   }
 
-  async function installRecommendedHints(agentIds) {
+  async function installRecommendedHints(agentIds, opener) {
     if (agentHintActionPending) return;
     if (!window.settingsAPI || typeof window.settingsAPI.command !== "function") {
       ops.showToast(t("toastSaveFailed") + "settings API unavailable", { error: true });
@@ -704,8 +704,13 @@
     const skippedAgentIds = [];
     let failed = 0;
     let firstError = "";
+    let confirmed = false;
     try {
-      if (!await confirmConnections(agentIds.map(getAgentMetadata).filter(Boolean))) return;
+      confirmed = await confirmConnections(agentIds.map(getAgentMetadata).filter(Boolean));
+      if (!confirmed) {
+        opener.focus({ preventScroll: true });
+        return;
+      }
       ops.requestRender({ content: true });
       for (const agentId of agentIds) {
         let result;
@@ -750,7 +755,7 @@
       ops.showToast(t("toastSaveFailed") + (err && err.message), { error: true });
     } finally {
       agentHintActionPending = false;
-      refreshInstallationHints().finally(() => ops.requestRender({ content: true })).catch(() => {});
+      if (confirmed) refreshInstallationHints().finally(() => ops.requestRender({ content: true })).catch(() => {});
     }
   }
 
@@ -917,12 +922,14 @@
     const detailRows = buildAgentDetailRows(agent);
     masterRow.classList.add("agent-summary-row");
     if (detailRows.length === 0) return masterRow;
+    const technical = detailRows.find((row) => row.classList.contains("agent-technical-details"));
     return helpers.buildCollapsibleGroup({
       id: `agents:${agent.id}`,
       headerContent: masterRow,
       children: detailRows,
       defaultCollapsed: true,
       className: "agent-subgroup",
+      onCollapse: technical ? () => { technical.open = false; } : undefined,
     });
   }
 
@@ -940,17 +947,12 @@
         text.appendChild(label);
         const badges = document.createElement("span");
         badges.className = "row-desc agent-badges";
-        const esKey = typeof getAgentEventSourceBadgeKey === "function"
-          ? getAgentEventSourceBadgeKey(agent)
-          : (agent.eventSource === "log-poll" ? "eventSourceLogPoll"
-            : agent.eventSource === "plugin-event" ? "eventSourcePlugin"
-            : agent.eventSource === "extension" ? "eventSourceExtension"
-            : "eventSourceHook");
-        const esBadge = document.createElement("span");
-        esBadge.className = "agent-badge";
-        esBadge.textContent = t(esKey);
-        badges.appendChild(esBadge);
         if (agent.custom) {
+          const esBadge = document.createElement("span");
+          esBadge.className = "agent-badge";
+          esBadge.textContent = t(typeof getAgentEventSourceBadgeKey === "function"
+            ? getAgentEventSourceBadgeKey(agent) : "eventSourceCustomHttp");
+          badges.appendChild(esBadge);
           const registrationBadge = document.createElement("span");
           registrationBadge.className = "agent-badge integration custom-registration";
           registrationBadge.textContent = t("customToolRegistered");
@@ -1026,9 +1028,8 @@
   function buildAgentDetailRows(agent) {
     const rows = [];
     const caps = agent.capabilities || {};
-    if (!agent.custom && discovery) {
-      rows.push(...buildDiscoveryDetails(agent));
-    }
+    const description = agent.custom ? null : agentDetails(agent);
+    if (description) rows.push(buildDiscoverySummary(agent, description));
     if (agent.custom) {
       const payloadExample = JSON.stringify({
         agent_id: agent.id,
@@ -1157,7 +1158,8 @@
         }));
       }
     }
-    if (caps.notificationHook && !["qwen-code", "codewhale"].includes(agent.id)) {
+    const hasIdleAlerts = caps.notificationHook && !["qwen-code", "codewhale"].includes(agent.id);
+    if (hasIdleAlerts) {
       rows.push(buildAgentSwitchRow({
         agent,
         flag: "notificationHookEnabled",
@@ -1170,7 +1172,7 @@
           text.appendChild(label);
           const desc = document.createElement("span");
           desc.className = "row-desc";
-          desc.textContent = t("rowAgentIdleAlertsDesc");
+          desc.textContent = t(description ? "discoveryIdleAlertsHelp" : "rowAgentIdleAlertsDesc");
           text.appendChild(desc);
         },
       }));
@@ -1187,6 +1189,14 @@
     }
     // WSL instances: show detected agent installations across distros
     rows.push(...buildAgentInstanceRows(agent));
+    if (description) {
+      rows.push(buildDiscoveryPaths(agent));
+      rows.push(discovery.buildTechnicalDetails(document, t, [
+        ...description.technical,
+        ...(hasIdleAlerts ? [t("rowAgentIdleAlertsDesc")] : []),
+        t("discoveryPathHelp"),
+      ]));
+    }
     return rows;
   }
 
@@ -1194,15 +1204,33 @@
     return discovery?.describeAgent(
       agent.id, agent.capabilities || {}, getInstallationHint(agent.id), t,
       state.snapshot?.agents?.[agent.id],
-    ) || [];
+    );
   }
 
   async function confirmConnections(agents) {
     if (!discovery || typeof helpers.showSettingsConfirmModal !== "function") return true;
-    const detail = agents.map((agent) => [agent.name || agent.id, ...agentDetails(agent)].join("\n")).join("\n\n");
+    const content = document.createElement("div");
+    content.className = "agent-connection-review";
+    content.appendChild(discoveryLine(t("discoveryReviewChanges")));
+    for (const agent of agents) {
+      const description = agentDetails(agent);
+      const entry = document.createElement("div");
+      entry.className = "agent-connection-review-entry";
+      const name = document.createElement("h3");
+      name.textContent = agent.name || agent.id;
+      entry.appendChild(name);
+      if (description) {
+        for (const warning of description.warnings) entry.appendChild(discoveryLine(warning, "agent-discovery-warning"));
+        if (agent.id === "antigravity-cli") entry.appendChild(discoveryLine(t("discoveryReviewStatusLine")));
+        if (description.approvalNotice) entry.appendChild(discoveryLine(description.approvalNotice));
+        entry.appendChild(discoveryLine(description.nextStep));
+        entry.appendChild(discovery.buildTechnicalDetails(document, t, description.technical));
+      }
+      content.appendChild(entry);
+    }
     return await helpers.showSettingsConfirmModal({
       title: t("discoveryReview"),
-      detail,
+      content,
       actions: [
         { id: "cancel", label: t("discoveryCancel"), tone: "neutral", defaultFocus: true },
         { id: "connect", label: t("discoveryConnect"), tone: "accent" },
@@ -1210,33 +1238,43 @@
     }) === "connect";
   }
 
-  function buildDiscoveryDetails(agent) {
-    const detection = getInstallationHint(agent.id);
+  function discoveryLine(text, className = "") {
+    const line = document.createElement("p");
+    line.className = className;
+    line.textContent = text;
+    return line;
+  }
+
+  function shouldShowDiscoveryNextStep(agent) {
+    return discovery.shouldShowNextStep({
+      installed: readers.readAgentIntegrationInstalled(agent.id),
+      enabled: readers.readAgentFlagValue(agent.id, "enabled"),
+      lastStateAt: agent.lastStateAt,
+    });
+  }
+
+  function buildDiscoverySummary(agent, description) {
     const row = document.createElement("div");
-    row.className = "row-sub agent-discovery-details";
-    for (const line of agentDetails(agent)) {
-      const detail = document.createElement("div");
-      detail.className = "row-desc";
-      detail.textContent = line;
-      row.appendChild(detail);
-    }
-    if (detection?.matches?.length > 1) {
-      for (const candidate of detection.matches) {
-        const item = document.createElement("div");
-        item.className = "row-desc";
-        item.textContent = candidate;
-        row.appendChild(item);
-      }
-    }
+    row.className = "row-sub agent-discovery-summary";
+    for (const warning of description.warnings) row.appendChild(discoveryLine(warning, "agent-discovery-warning"));
+    const next = discoveryLine(description.nextStep, "agent-discovery-next");
+    next.dataset.agentId = agent.id;
+    next.hidden = !shouldShowDiscoveryNextStep(agent);
+    row.appendChild(next);
+    return row;
+  }
+
+  function buildDiscoveryPaths(agent) {
+    const detection = getInstallationHint(agent.id);
     const paths = document.createElement("div");
-    paths.className = "row-sub agent-discovery-details";
+    paths.className = "row-sub agent-discovery-paths";
     const title = document.createElement("div");
     title.className = "row-label";
     title.textContent = t("discoveryManual");
     paths.appendChild(title);
     const help = document.createElement("div");
     help.className = "row-desc";
-    help.textContent = t("discoveryPathHelp");
+    help.textContent = t("discoveryPathHelpShort");
     paths.appendChild(help);
     const controls = document.createElement("div");
     controls.className = "agent-discovery-path-controls";
@@ -1266,7 +1304,7 @@
       pathRow.appendChild(remove);
       paths.appendChild(pathRow);
     }
-    return [row, paths];
+    return paths;
   }
 
   async function changeBuiltinSearchPath(agentId, button, { kind, removePath }) {
@@ -1355,6 +1393,12 @@
       if (onlyAgentId && onlyAgentId !== id) continue;
       const agent = getAgentMetadata(id);
       if (agent) element.textContent = formatDiscoveryActivity(agent);
+    }
+    for (const element of content.querySelectorAll(".agent-discovery-next")) {
+      const id = element.dataset.agentId;
+      if (onlyAgentId && onlyAgentId !== id) continue;
+      const agent = getAgentMetadata(id);
+      if (agent) element.hidden = !shouldShowDiscoveryNextStep(agent);
     }
   }
 
@@ -1634,7 +1678,7 @@
     const installed = readers.readAgentIntegrationInstalled(agentId);
     badge.classList.toggle("not-installed", !installed);
     const detection = getInstallationHint(agentId);
-    badge.textContent = t(!installed ? "agentIntegrationNotInstalled"
+    badge.textContent = t(!installed ? "discoveryUnregistered"
       : detection?.discoveryReason
         ? detection.clawdIntegration?.detected ? "discoveryRegistrationFound" : "discoveryRegistrationMissing"
         : discovery ? "discoveryConfigured" : "agentIntegrationInstalled");
@@ -1701,6 +1745,7 @@
       button.disabled = true;
       if (!installed && !await confirmConnections([agent])) {
         syncAgentIntegrationAction(meta);
+        if (button.isConnected !== false) button.focus({ preventScroll: true });
         return;
       }
       button.classList.add("pending");

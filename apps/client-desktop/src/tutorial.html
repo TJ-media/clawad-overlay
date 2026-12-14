@@ -304,6 +304,27 @@ body { user-select: none; }
 .ag-integration-detail summary, .ag-catalog > summary { cursor: pointer; }
 .ag-integration-detail p { margin: 6px 0; }
 .ag-integration-detail button + button { margin-inline-start: 8px; }
+.ag-integration-detail .agent-discovery-warning {
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 8px;
+}
+.ag-integration-detail .agent-technical-details {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 4px;
+}
+.ag-integration-detail summary:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+.ag-integration-detail .agent-technical-details > summary {
+  color: var(--text);
+  padding: 4px 0;
+}
+.ag-integration-detail .agent-technical-body {
+  padding-inline-start: 14px;
+  white-space: pre-line;
+}
 .ag-catalog-row { grid-template-columns: 30px minmax(0, 1fr); }
 .ag-search {
   margin: 8px 14px;

@@ -9,7 +9,7 @@ const { getAllAgents } = require("../agents/registry");
 const { INSTALLABLE_AGENT_IDS, installAgentIntegration, setAgentCustomDiscoveryPaths } = require("../src/settings-actions-agents");
 const { detectAgentInstallations } = require("../src/agent-installation-detector");
 const { bucketAgentsForTutorial } = require("../src/tutorial-agent-buckets");
-const { classifyAgent, connectionStatus, describeAgent, matchesAgentName, profiles } = require("../src/agent-discovery");
+const { classifyAgent, connectionStatus, describeAgent, matchesAgentName, profiles, shouldShowNextStep } = require("../src/agent-discovery");
 const strings = require("../src/agent-discovery-i18n");
 const copilot = require("../hooks/copilot-install");
 const antigravity = require("../hooks/antigravity-install");
@@ -166,16 +166,37 @@ test("Pi removal preserves unrelated files and can be reconnected", (t) => {
 test("catalog evidence and feature labels are translated, independent of registration or receipt", () => {
   for (const dictionary of Object.values(strings)) {
     for (const agent of getAllAgents()) {
-      const lines = describeAgent(agent.id, agent.capabilities, {
+      const description = describeAgent(agent.id, agent.capabilities, {
         connectionPaths: ["/fixture"], managedEntry: "hook.js", adPrerequisites: "cliMissing",
       }, (key) => dictionary[key]);
-      assert.ok(lines.length >= 9, agent.name);
+      const { nextStep, approvalNotice, warnings, technical } = description;
+      assert.ok(technical.length >= 9, agent.name);
+      const lines = [nextStep, approvalNotice, ...warnings, ...technical];
       assert.ok(lines.every((line) => typeof line === "string" && !line.includes("{version}")), agent.name);
+      assert.ok(technical.some((line) => line.includes("/fixture")), agent.name);
+      assert.ok(![nextStep, approvalNotice, ...warnings].some((line) => line.includes("/fixture")), agent.name);
     }
   }
   const t = (key) => key;
-  assert.ok(describeAgent("gemini-cli", { notificationHook: true }, {}, t).includes("discoveryApproval_native"));
-  assert.ok(describeAgent("pi", {}, {}, t).includes("discoveryAdsNone"));
-  assert.ok(describeAgent("codex", { permissionApproval: true }, {}, t).includes("discoveryAdsConditional"));
-  assert.ok(describeAgent("opencode", {}, {}, t).includes("discoveryStateUnverified"));
+  assert.ok(describeAgent("gemini-cli", { notificationHook: true }, {}, t).technical.includes("discoveryApproval_native"));
+  assert.ok(describeAgent("pi", {}, {}, t).technical.includes("discoveryAdsNone"));
+  assert.ok(describeAgent("codex", { permissionApproval: true }, {}, t).technical.includes("discoveryAdsConditional"));
+  assert.ok(describeAgent("opencode", {}, {}, t).technical.includes("discoveryStateUnverified"));
+});
+
+test("connection guidance keeps preflight warnings visible and follows live receipt", () => {
+  const description = describeAgent("antigravity-cli", {}, {
+    discoveryIssue: "readOnly",
+    permissionConflict: true,
+    matches: ["/fixture/one", "/fixture/two"],
+  }, (key) => strings.en[key]);
+  assert.equal(description.warnings.length, 2);
+  assert.match(description.warnings[0], /read-only/);
+  assert.match(description.warnings[1], /Existing permission hook/);
+  assert.equal(description.approvalNotice, "");
+  assert.ok(description.technical.includes("/fixture/one"));
+  assert.equal(shouldShowNextStep({ installed: false, enabled: false }), true);
+  assert.equal(shouldShowNextStep({ installed: true, enabled: false }), false);
+  assert.equal(shouldShowNextStep({ installed: true, enabled: true }), true);
+  assert.equal(shouldShowNextStep({ installed: true, enabled: true, lastStateAt: 12 }), false);
 });
