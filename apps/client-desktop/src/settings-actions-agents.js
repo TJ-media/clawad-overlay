@@ -568,7 +568,7 @@ async function uninstallAgentIntegration(payload, deps = {}) {
   }
 
   try {
-    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId);
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, "uninstall");
     if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.uninstallIntegrationForAgent(agentId);
     if (result === false) {

@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { getAllAgents } = require("../agents/registry");
-const { INSTALLABLE_AGENT_IDS, installAgentIntegration, setAgentCustomDiscoveryPaths } = require("../src/settings-actions-agents");
+const { INSTALLABLE_AGENT_IDS, installAgentIntegration, uninstallAgentIntegration, setAgentCustomDiscoveryPaths } = require("../src/settings-actions-agents");
 const { detectAgentInstallations } = require("../src/agent-installation-detector");
 const { bucketAgentsForTutorial } = require("../src/tutorial-agent-buckets");
 const { classifyAgent, connectionStatus, describeAgent, matchesAgentName, profiles, shouldShowNextStep } = require("../src/agent-discovery");
@@ -199,4 +199,51 @@ test("connection guidance keeps preflight warnings visible and follows live rece
   assert.equal(shouldShowNextStep({ installed: true, enabled: false }), false);
   assert.equal(shouldShowNextStep({ installed: true, enabled: true }), true);
   assert.equal(shouldShowNextStep({ installed: true, enabled: true, lastStateAt: 12 }), false);
+});
+
+test("MiMo uses JSONC for every settings filename during connect and remove", async (t) => {
+  const options = fixture(t);
+  const { registerMimocodePlugin, unregisterMimocodePlugin } = require("../hooks/mimocode-install");
+  const dir = path.join(options.homeDir, ".config", "mimocode");
+  for (const filename of ["config.json", "mimocode.json", "mimocode.jsonc"]) {
+    write(path.join(dir, filename), '{ /* user setting */ "theme": "dark", }');
+  }
+  const configPath = path.join(dir, "mimocode.jsonc");
+  const installerOptions = { configPath, silent: true };
+  const deps = {
+    preflightAgentConnection: () => get(detectAgentInstallations(options), "mimocode").configurationIssue,
+    syncIntegrationForAgent: () => registerMimocodePlugin(installerOptions),
+    uninstallIntegrationForAgent: () => unregisterMimocodePlugin(installerOptions),
+  };
+  assert.equal((await installAgentIntegration("mimocode", deps)).status, "ok");
+  assert.match(fs.readFileSync(configPath, "utf8"), /mimocode-plugin/);
+  assert.equal((await uninstallAgentIntegration("mimocode", deps)).status, "ok");
+  assert.doesNotMatch(fs.readFileSync(configPath, "utf8"), /mimocode-plugin/);
+  for (const filename of ["config.json", "mimocode.json", "mimocode.jsonc"]) {
+    assert.match(fs.readFileSync(path.join(dir, filename), "utf8"), /user setting/);
+  }
+});
+
+test("removing Codex hooks does not require write access to config.toml", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX mode bits");
+  const options = fixture(t);
+  const { integrationPlan } = require("../src/agent-local-discovery");
+  const { unregisterCodexHooks } = require("../hooks/codex-install");
+  const dir = path.join(options.homeDir, ".codex");
+  const config = write(path.join(dir, "config.toml"), "[features]\nhooks = true\n", { mode: 0o444 });
+  const userHook = { type: "command", command: "user-hook" };
+  const hooksPath = write(path.join(dir, "hooks.json"), JSON.stringify({
+    hooks: { Stop: [{ hooks: [{ type: "command", command: "node codex-hook.js" }, userHook] }] },
+  }));
+  const preflightAgentConnection = (agentId, operation) => integrationPlan({ agentId }, { configPath: hooksPath, parentDir: dir }, {
+    ...options, fs, platform: process.platform, operation,
+  }).configurationIssue;
+  assert.equal(preflightAgentConnection("codex"), "readOnly");
+  const result = await uninstallAgentIntegration("codex", {
+    preflightAgentConnection,
+    uninstallIntegrationForAgent: () => unregisterCodexHooks({ hooksPath, silent: true }),
+  });
+  assert.equal(result.status, "ok");
+  assert.deepEqual(JSON.parse(fs.readFileSync(hooksPath, "utf8")).hooks.Stop, [{ hooks: [userHook] }]);
+  assert.equal(fs.readFileSync(config, "utf8"), "[features]\nhooks = true\n");
 });
