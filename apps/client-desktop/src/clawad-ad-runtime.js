@@ -147,7 +147,10 @@ function readBundles(dataDir, now = -Infinity) {
     && bundle.ad && typeof bundle.ad.text === "string" && bundle.ad.text.length > 0);
 }
 
-function runningInterval(activity, now, staleActiveMs) {
+function runningInterval(activity, now, staleActiveMs, dataDir) {
+  if (activity.native && require("../hooks/native-activity.mjs").isRevoked(dataDir, activity.scope, activity.startedAt)) {
+    return false;
+  }
   const age = now - activity.startedAt;
   if (!Number.isFinite(age) || age < 0) return false;
   if (activity.pendingEnd === true) {
@@ -174,7 +177,7 @@ function isWorkActive(dataDir, now, idleThresholdMs, staleActiveMs) {
       // 믿으면 며칠 전 좀비 세션 하나 때문에 "영원히 작업 중"이 된다 (CLAW-142). 수거측
       // loadActivity와 **같은 규칙**으로 닫는다 — 넘긴 구간은 startedAt + staleActiveMs에
       // 끝난 것으로 보고 아래 idleThresholdMs 판정에 태운다.
-      if (runningInterval(activity, now, staleActiveMs)) return true;
+      if (runningInterval(activity, now, staleActiveMs, dataDir)) return true;
       if (!activity.pendingEnd && activity.startedAt <= now && staleActiveMs > 0
         && now - (activity.startedAt + staleActiveMs) <= idleThresholdMs) return true;
     }
@@ -199,7 +202,7 @@ function isWorkRunning(dataDir, now, staleActiveMs, scopeEnabled) {
     const activity = readJsonFile(path.join(dir, name));
     if (!activity || activity.version !== 1 || activity.active !== true || !Number.isFinite(activity.startedAt)) continue;
     if (activity.native && scopeEnabled && !scopeEnabled(activity.scope)) continue;
-    if (runningInterval(activity, now, staleActiveMs)) return true;
+    if (runningInterval(activity, now, staleActiveMs, dataDir)) return true;
   }
   return false;
 }

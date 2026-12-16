@@ -179,3 +179,61 @@ test("switching an integration off and back on revokes only its unfinished inter
   const counts = fs.readdirSync(work).map(f=>JSON.parse(fs.readFileSync(path.join(work,f))).intervals.length);
   assert.deepEqual(counts.sort(), [1,2]);
 });
+
+test("turning off an integration invalidates pending work even while its lock is busy", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "native-revoke-busy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const {recordNative, discardNative} = require("../hooks/native-activity.mjs");
+  const {isWorkRunning} = require("../src/clawad-ad-runtime");
+  const config = path.join(dir, "activity-agents", "pi.json");
+  writePrefs(dir, ["pi"]);
+  fs.mkdirSync(path.dirname(config));
+  fs.writeFileSync(config, JSON.stringify({version:1, mode:"native", verifiedForAds:true, enabled:true}));
+  fs.writeFileSync(path.join(dir, "overlay-policy.json"), JSON.stringify({activity:{staleActiveMs:60000}}));
+  const send = (event, now) => recordNative("pi", event, "s", process.pid,
+    {now, env:{HOME:dir, CLAWAD_DATA:dir}, platform:"darwin", arch:"arm64"});
+  assert.equal(send("UserPromptSubmit", 100), true);
+  fs.writeFileSync(config + ".lock", JSON.stringify({pid:process.pid}));
+  writePrefs(dir, []);
+  discardNative(dir, "pi", 200);
+  fs.unlinkSync(config + ".lock");
+  writePrefs(dir, ["pi"]);
+  assert.equal(isWorkRunning(dir, 300, 60000, () => true), false);
+  send("Stop", 400);
+  assert.equal(send("UserPromptSubmit", 500), true);
+  assert.equal(send("Stop", 600), true);
+  const work = path.join(dir, "work-state");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(work, fs.readdirSync(work)[0]))).intervals,
+    [{startedAt:500, endedAt:600}]);
+});
+
+test("OpenCode v2 records two queued requests in the same session", {
+  skip: process.platform !== "darwin" || process.arch !== "arm64",
+}, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "open-v2-queue-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [key, value] of Object.entries({ HOME: dir, CLAWAD_DATA: dir, CLAWD_REMOTE: undefined })) {
+    const before = process.env[key];
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+  }
+  writePrefs(dir, ["opencode"]);
+  fs.mkdirSync(path.join(dir, "activity-agents"));
+  fs.writeFileSync(path.join(dir, "activity-agents", "opencode.json"),
+    JSON.stringify({version:1, mode:"native", verifiedForAds:true, enabled:true}));
+  fs.writeFileSync(path.join(dir, "overlay-policy.json"), JSON.stringify({activity:{staleActiveMs:60000}}));
+  const plugin = (await import("../hooks/opencode-v2-plugin/index.mjs")).default;
+  let done;
+  const complete = new Promise(resolve => { done = resolve; });
+  const stream = async function* () {
+    for (const type of ["inbox.enqueued", "execution.started", "inbox.enqueued", "execution.succeeded",
+      "execution.started", "execution.failed"]) {
+      yield {type:"session." + type, data:{sessionID:"s"}};
+    }
+    done();
+  };
+  t.after(plugin.setup({event:{subscribe: stream}}));
+  await complete;
+  const work = path.join(dir, "work-state");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(work, fs.readdirSync(work)[0]))).intervals.length, 2);
+});

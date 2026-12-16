@@ -14,20 +14,30 @@ export default {
     const controller = new AbortController();
     const { signal } = controller;
     const stream = ctx.event.subscribe({ signal });
-    const submitted = new Set();
+    const sessions = new Map();
     async function consume() {
       for await (const item of stream) {
         if (signal.aborted) return;
         const session = item.data?.sessionID;
         if (!session || item.data.parentSessionID) continue;
+        let progress = sessions.get(session);
         if (item.type === "session.inbox.enqueued") {
-          submitted.add(session);
+          if (!progress) sessions.set(session, progress = { pending: 0, running: false });
+          progress.pending++;
           continue;
         }
         const pair = boundaries.get(item.type);
-        if (!pair || !submitted.has(session)) continue;
+        if (!pair || !progress) continue;
         const [event, state] = pair;
-        if (event !== "UserPromptSubmit") submitted.delete(session);
+        if (event === "UserPromptSubmit") {
+          if (progress.running || !progress.pending) continue;
+          progress.pending--;
+          progress.running = true;
+        } else {
+          if (!progress.running) continue;
+          progress.running = false;
+          if (!progress.pending) sessions.delete(session);
+        }
         recordNative("opencode", event, session, process.pid);
         try {
           const { postStateToRunningServer } = createRequire(import.meta.url)("../server-config.js");

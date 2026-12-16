@@ -1020,6 +1020,12 @@ def _record_activity(event: str, session: str) -> None:
         if start and (not allowed or (base / "paused").exists()):
             return
         scope = hashlib.sha256(b"hermes").hexdigest()[:32]
+        try:
+            cutoff = json.loads((base / "activity-revocations" / (scope + ".json")).read_text(encoding="utf-8-sig"))["through"]
+            if type(cutoff) is not int:
+                return
+        except FileNotFoundError:
+            cutoff = -1
         key = hashlib.sha256(json.dumps([scope, pid, session]).encode()).hexdigest()[:32]
         target = base / "work-state" / (key + ".json")
         state = {"version": 1, "scope": scope, "ownerPid": pid, "active": False, "intervals": []}
@@ -1033,12 +1039,12 @@ def _record_activity(event: str, session: str) -> None:
             limit = None
         valid = isinstance(limit, int) and limit > 0
         if start:
-            if not valid:
+            if not valid or now <= cutoff:
                 return
             state["startedAt"] = now
         else:
             began = state.pop("startedAt")
-            if allowed and valid and state.get("pendingEnd") and 0 <= now - began <= limit:
+            if allowed and valid and state.get("pendingEnd") and began > cutoff and 0 <= now - began <= limit:
                 state["intervals"] = (state["intervals"] + [{"startedAt": began, "endedAt": now}])[-32:]
         state.update(active=start, pendingEnd=start, updatedAt=now, native=True)
         target.parent.mkdir(mode=0o700, exist_ok=True)

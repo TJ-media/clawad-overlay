@@ -46,6 +46,20 @@ function lockConnection(file) {
   return null;
 }
 
+function revocationFile(dir, scope) {
+  return path.join(dir, "activity-revocations", scope + ".json");
+}
+
+function isRevoked(dir, scope, startedAt) {
+  if (typeof scope !== "string" || !/^[a-f0-9]{32}$/.test(scope)) return true;
+  try {
+    const { through } = read(revocationFile(dir, scope));
+    return !Number.isSafeInteger(through) || startedAt <= through;
+  } catch (error) {
+    return error.code !== "ENOENT";
+  }
+}
+
 function recordNative(agent, event, session, pid, options = {}) {
   const { env = process.env, platform = process.platform, arch = process.arch, now = Date.now() } = options;
   const start = event === "UserPromptSubmit" || event === "userPromptSubmit";
@@ -67,15 +81,19 @@ function recordNative(agent, event, session, pid, options = {}) {
         !Array.isArray(state.intervals) || state.updatedAt > now || (!start && !state.active)) return false;
     let limit;
     try { limit = read(path.join(dir, "overlay-policy.json")).activity?.staleActiveMs; } catch {}
+    let revoked = false;
     if (start) {
       if (!Number.isSafeInteger(limit) || limit <= 0) return false;
       // A new submission supersedes an unfinished one. Never bridge the gap.
       // MiMo announces busy on each update throughout one request.
-      if (state.active && (state.startedAt === now || agent === "mimocode")) return false;
+      if (state.active && !isRevoked(dir, scope, state.startedAt)
+        && (state.startedAt === now || agent === "mimocode")) return false;
+      if (isRevoked(dir, scope, now)) return false;
       state.startedAt = now;
     } else {
       if (!state.pendingEnd || !Number.isSafeInteger(state.startedAt) || state.startedAt > now) return false;
-      if (allowed && Number.isSafeInteger(limit) && now - state.startedAt <= limit) {
+      revoked = isRevoked(dir, scope, state.startedAt);
+      if (allowed && !revoked && Number.isSafeInteger(limit) && now - state.startedAt <= limit) {
         state.intervals.push({startedAt:state.startedAt, endedAt:now});
         state.intervals = state.intervals.slice(-32);
       }
@@ -86,7 +104,7 @@ function recordNative(agent, event, session, pid, options = {}) {
     state.updatedAt = now;
     fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
     writeState(file, state);
-    return true;
+    return !revoked;
   });
 }
 
@@ -105,22 +123,14 @@ function writeState(file, state) {
 // period, even if the plugin stayed loaded and no event fired during it.
 function discardNative(dir, agent, now = Date.now()) {
   if (!agents.has(agent) && agent !== "hermes") return false;
-  return withConnection(dir, agent, now, () => {
-    const work = path.join(dir, "work-state");
-    const scope = digest(agent);
-    for (const name of fs.readdirSync(work)) {
-      if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
-      const file = path.join(work, name);
-      let state;
-      try { state = read(file); } catch { continue; }
-      if (!state?.native || state.scope !== scope || !state.pendingEnd) continue;
-      delete state.startedAt;
-      state.active = state.pendingEnd = false;
-      state.updatedAt = now;
-      writeState(file, state);
-    }
-    return true;
-  });
+  const file = revocationFile(dir, digest(agent));
+  // Publish the cutoff without waiting on the activity writer. Readers and
+  // both native writers reject old pending spans even if an event is in flight.
+  fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
+  let previous = 0;
+  try { previous = read(file).through || 0; } catch {}
+  writeState(file, {through:Math.max(previous, now)});
+  return true;
 }
 
 function withConnection(dir, agent, now, operation) {
@@ -151,4 +161,4 @@ function commandActivity(body, input) {
     body.agent_id === "cursor-agent" ? input.conversation_id || input.session_id : input.session_id || input.sessionId;
   recordNative(body.agent_id, body.event, session, body.agent_pid || process.ppid);
 }
-export { recordNative, commandActivity, discardNative };
+export { recordNative, commandActivity, discardNative, isRevoked };
