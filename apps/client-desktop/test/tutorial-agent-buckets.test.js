@@ -22,7 +22,7 @@ describe("bucketAgentsForTutorial", () => {
         detect("codex", "Codex", false, "low"),
         // not installed + detected high → install
         detect("gemini-cli", "Gemini CLI", true, "high"),
-        // not installed + detected low → neither (too weak to offer)
+        // not installed + detected low → searchable catalog
         detect("kimi-cli", "Kimi CLI", true, "low"),
       ],
       agentsPref: {
@@ -33,9 +33,10 @@ describe("bucketAgentsForTutorial", () => {
       },
     });
 
-    assert.deepStrictEqual(result.active, [{ agentId: "claude-code", label: "Claude Code" }]);
-    assert.deepStrictEqual(result.cleanup, [{ agentId: "codex", label: "Codex" }]);
-    assert.deepStrictEqual(result.install, [{ agentId: "gemini-cli", label: "Gemini CLI" }]);
+    assert.deepStrictEqual(result.active.map((entry) => entry.agentId), ["claude-code"]);
+    assert.deepStrictEqual(result.cleanup.map((entry) => entry.agentId), ["codex"]);
+    assert.deepStrictEqual(result.install.map((entry) => entry.agentId), ["gemini-cli"]);
+    assert.deepStrictEqual(result.unavailable.map((entry) => entry.agentId), ["kimi-cli"]);
   });
 
   it("offers medium-confidence detections for install but never low", () => {
@@ -52,36 +53,32 @@ describe("bucketAgentsForTutorial", () => {
     assert.strictEqual(result.active.length, 0);
   });
 
-  it("falls back to the agentId as label when the detector has no name", () => {
+  it("uses the registry name when the detector has no name", () => {
     const result = bucketAgentsForTutorial({
       installableIds: ["pi"],
       detectionAgents: [detect("pi", undefined, true, "high")],
       agentsPref: {},
     });
-    assert.deepStrictEqual(result.install, [{ agentId: "pi", label: "pi" }]);
+    assert.strictEqual(result.install[0].label, "Pi");
   });
 
-  it("treats an installable agent with no detector entry as not detected", () => {
-    // integration installed but the detector returned nothing for it → cleanup,
-    // since an absent entry must not be read as "detected".
+  it("keeps a registered connection out of cleanup when there is no detector result", () => {
     const result = bucketAgentsForTutorial({
       installableIds: ["codex"],
       detectionAgents: [],
       agentsPref: { codex: { integrationInstalled: true } },
     });
-    assert.deepStrictEqual(result.cleanup, [{ agentId: "codex", label: "codex" }]);
+    assert.strictEqual(result.cleanup.length, 0);
     assert.strictEqual(result.install.length, 0);
-    assert.strictEqual(result.active.length, 0);
+    assert.strictEqual(result.active[0].agentId, "codex");
   });
 
   it("tolerates missing/empty inputs without throwing", () => {
     assert.deepStrictEqual(
       bucketAgentsForTutorial(),
-      { install: [], cleanup: [], active: [] },
+      { install: [], cleanup: [], active: [], unavailable: [] },
     );
-    assert.deepStrictEqual(
-      bucketAgentsForTutorial({ installableIds: ["codex"], detectionAgents: null, agentsPref: null }),
-      { install: [], cleanup: [], active: [] },
-    );
+    const result = bucketAgentsForTutorial({ installableIds: ["codex"], detectionAgents: null, agentsPref: null });
+    assert.deepStrictEqual(result.unavailable.map((entry) => entry.agentId), ["codex"]);
   });
 });

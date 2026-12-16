@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("tutorialAPI", {
   // tutorial:state push so the list re-renders with the new install state.
   installAgent: (agentId) => ipcRenderer.invoke("tutorial:install-agent", agentId),
   uninstallAgent: (agentId) => ipcRenderer.invoke("tutorial:uninstall-agent", agentId),
+  addAgentSearchPath: (agentId, kind) => ipcRenderer.invoke("tutorial:add-agent-search-path", { agentId, kind }),
   // Step 3 shortcut edits use the same command path as Settings, including
   // validation and conflict reporting.
   registerShortcut: (payload) => ipcRenderer.invoke("tutorial:register-shortcut", payload),
@@ -26,6 +27,10 @@ contextBridge.exposeInMainWorld("tutorialAPI", {
   // Deep-links into Settings (e.g. the Agents or Shortcuts tab).
   openSettingsTab: (tab) => ipcRenderer.send("tutorial:open-settings-tab", tab),
   openShortcuts: () => ipcRenderer.send("tutorial:open-shortcuts"),
+  onAgentActivity: (cb) => {
+    if (typeof cb !== "function") return;
+    ipcRenderer.on("tutorial:agent-activity", (_event, payload) => cb(payload));
+  },
   // Finish = persist "seen" and close. markSeen persists without closing (used
   // defensively if the user dismisses via the window chrome mid-flow).
   finish: () => ipcRenderer.send("tutorial:finish"),

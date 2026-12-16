@@ -165,8 +165,8 @@ function registerPiExtension(options = {}) {
     return { installed: false, skipped: true, updated: false, reason: "pi-not-found", extensionDir };
   }
 
-  const extensionExists = dirExists(extensionDir, fsImpl);
-  if (extensionExists && !isManagedMarker(readJsonIfPresent(markerPath, fsImpl))) {
+  const reservedFileExists = [extensionPath, corePath, markerPath].some((file) => fsImpl.existsSync(file));
+  if (reservedFileExists && !isManagedMarker(readJsonIfPresent(markerPath, fsImpl))) {
     if (!options.silent) {
       console.log(`Clawd: ${extensionDir} exists but is not Clawd-managed - skipping`);
     }
@@ -204,7 +204,14 @@ function unregisterPiExtension(options = {}) {
     if (!options.silent) console.log(`Clawd: ${extensionDir} is not Clawd-managed - skipping uninstall`);
     return { removed: false, skipped: true, reason: "unmanaged-existing-extension", extensionDir };
   }
-  fsImpl.rmSync(extensionDir, { recursive: true, force: true });
+  for (const file of [EXTENSION_FILE, CORE_FILE, MARKER_FILE]) {
+    fsImpl.rmSync(path.join(extensionDir, file), { force: true });
+  }
+  try {
+    fsImpl.rmdirSync(extensionDir);
+  } catch (err) {
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(err.code)) throw err;
+  }
   if (!options.silent) console.log(`Clawd: removed Pi extension from ${extensionDir}`);
   return { removed: true, skipped: false, extensionDir };
 }

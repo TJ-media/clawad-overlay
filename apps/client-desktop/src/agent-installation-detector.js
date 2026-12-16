@@ -11,6 +11,7 @@ const hermes = require("../hooks/hermes-install");
 const reasonix = require("../hooks/reasonix-install");
 const { commandMatchesMarker } = require("../hooks/json-utils");
 const { identifyCustomApplication } = require("./custom-applications");
+const { findExecutables, integrationPlan } = require("./agent-local-discovery");
 
 const DEFAULT_SKIPPED_AGENT_IDS = new Set(DEFAULT_INTEGRATION_INSTALLED_IDS);
 const LOW_CONFIDENCE = "low";
@@ -140,6 +141,15 @@ function resolveAgentPaths(descriptor, options) {
   const homeDir = options.homeDir || os.homedir();
   const env = options.env || process.env;
   const platform = options.platform || process.platform;
+
+  if (options.localDiscovery && ["claude-code", "codex", "codewhale"].includes(descriptor.agentId)) {
+    const configPath = descriptor.agentId === "claude-code"
+      ? require("../hooks/install").resolveClaudeSettingsPath({ homeDir, env })
+      : descriptor.agentId === "codex"
+        ? path.join(require("../hooks/codex-install-utils").resolveCodexHome({ homeDir, env }), "hooks.json")
+        : rebaseHomePath(require("../hooks/codewhale-install").resolveCodewhaleConfigPath({ env }), homeDir);
+    return finalizeAgentPaths(descriptor, { parentDir: path.dirname(configPath), configPath }, options);
+  }
 
   if (descriptor.agentId === "copilot-cli") {
     const parentDir = copilot.resolveCopilotHome({ homeDir, env });
@@ -539,6 +549,25 @@ function detectAgentInstallation(descriptor, options = {}) {
     homeDir: options.homeDir || os.homedir(),
   };
   const paths = resolveAgentPaths(descriptor, normalizedOptions);
+  if (options.localDiscovery) {
+    const { matches, customPaths } = findExecutables(descriptor.agentId, paths, normalizedOptions);
+    const plan = integrationPlan(descriptor, paths, normalizedOptions);
+    const integration = detectClawdIntegration(descriptor, paths, normalizedOptions);
+    const trace = integration.detected || dirExists(fsImpl, paths.parentDir)
+      || detectInstallation(descriptor, { ...paths, customDiscoveryPaths: [] }, normalizedOptions).detectedInstalled;
+    return {
+      agentId: descriptor.agentId,
+      agentName: descriptor.agentName,
+      detectedInstalled: matches.length > 0,
+      confidence: matches.length > 0 ? "high" : "low",
+      discoveryReason: matches.length ? "executable" : trace ? "trace" : "not-found",
+      discoveryIssue: plan.configurationIssue || (matches.length > 1 ? "duplicate" : null),
+      matches,
+      customPaths,
+      ...plan,
+      clawdIntegration: integration,
+    };
+  }
   const installation = detectInstallation(descriptor, paths, normalizedOptions);
   return {
     agentId: descriptor.agentId,
@@ -550,6 +579,15 @@ function detectAgentInstallation(descriptor, options = {}) {
     paths,
     clawdIntegration: detectClawdIntegration(descriptor, paths, normalizedOptions),
   };
+}
+
+// The UI preflight is advisory. Run it again inside the serialized Settings
+// command so a configuration changed after discovery is checked before writing.
+function preflightAgentConnection(agentId, operation) {
+  const descriptor = getAgentDescriptors().find((item) => item.agentId === agentId);
+  if (!descriptor) return null;
+  const options = { fs, env: process.env, platform: process.platform, homeDir: os.homedir(), localDiscovery: true, operation };
+  return integrationPlan(descriptor, resolveAgentPaths(descriptor, options), options).configurationIssue;
 }
 
 // ── Detection cache ─────────────────────────────────────────────────
@@ -569,13 +607,24 @@ function detectAgentInstallations(options = {}) {
   const skippedAgentIds = [];
   const agents = [];
   const skipDefaultIntegrations = options.skipDefaultIntegrations !== false;
+  let adPrerequisites;
+  if (options.localDiscovery) {
+    const { clawadDataDir } = require("./clawad-surface-lock");
+    const { resolveSiblingCommand, TRIGGER_SCRIPT_NAME } = require("./clawad-cli-bridge");
+    const { readPolicyCache } = require("./clawad-ad-runtime");
+    const dataDir = options.dataDir || clawadDataDir(options.env || process.env);
+    adPrerequisites = !resolveSiblingCommand(TRIGGER_SCRIPT_NAME, { dataDir }) ? "cliMissing"
+      : !readPolicyCache(dataDir) ? "policyMissing" : "present";
+  }
   for (const descriptor of descriptors) {
     if (!descriptor || typeof descriptor.agentId !== "string") continue;
     if (skipDefaultIntegrations && DEFAULT_SKIPPED_AGENT_IDS.has(descriptor.agentId)) {
       skippedAgentIds.push(descriptor.agentId);
       continue;
     }
-    agents.push(detectAgentInstallation(descriptor, options));
+    const entry = detectAgentInstallation(descriptor, options);
+    if (adPrerequisites && DEFAULT_SKIPPED_AGENT_IDS.has(entry.agentId)) entry.adPrerequisites = adPrerequisites;
+    agents.push(entry);
   }
 
   // WSL: return cached results (populated by the Agents-tab scan). Before the
@@ -768,4 +817,5 @@ module.exports = {
   detectAgentInstallations,
   refreshWslDetection,
   resolveAgentPaths,
+  preflightAgentConnection,
 };

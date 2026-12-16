@@ -393,6 +393,7 @@
     children = [],
     defaultCollapsed = false,
     className = "",
+    onCollapse,
   }) {
     const storedState = readCollapsedGroupState();
     let collapsed = Object.prototype.hasOwnProperty.call(storedState, id)
@@ -521,6 +522,7 @@
 
     function toggleCollapsed() {
       collapsed = !collapsed;
+      if (collapsed) onCollapse?.();
       const nextState = readCollapsedGroupState();
       nextState[id] = collapsed;
       writeCollapsedGroupState(nextState);
@@ -970,6 +972,7 @@
           return fetchAgentInstallationHints({ refreshWsl: true });
         });
       }
+      if (force && !refreshWsl) return inFlight.then(() => fetchAgentInstallationHints({ force: true }));
       return inFlight;
     }
     // refreshWsl always re-fetches; plain force only if not already done
@@ -1359,6 +1362,7 @@
   function showSettingsConfirmModal({
     title,
     detail,
+    content = null,
     actions,
     checkboxLabel = "",
     checkboxChecked = false,
@@ -1373,17 +1377,21 @@
 
       const modal = document.createElement("div");
       modal.className = "settings-confirm-modal";
+      if (content) modal.classList.add("settings-confirm-with-content");
       modal.setAttribute("role", "dialog");
       modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "settings-confirm-title");
 
       const icon = document.createElement("div");
       icon.className = "settings-confirm-icon";
       icon.textContent = "!";
 
       const titleNode = document.createElement("h2");
+      titleNode.id = "settings-confirm-title";
       titleNode.textContent = title;
 
       const detailNode = document.createElement("p");
+      detailNode.className = "settings-confirm-detail";
       detailNode.textContent = detail;
 
       let checkboxInput = null;
@@ -1417,7 +1425,18 @@
       }
 
       function onKeyDown(ev) {
-        if (ev.key === "Escape") close(null);
+        if (ev.key === "Escape") {
+          close(null);
+          return;
+        }
+        if (!content || ev.key !== "Tab") return;
+        const stops = [...modal.querySelectorAll("button:not(:disabled), input:not(:disabled), summary")]
+          .filter((node) => node.getClientRects().length);
+        const index = stops.indexOf(document.activeElement);
+        if (index === -1 || (ev.shiftKey ? index === 0 : index === stops.length - 1)) {
+          ev.preventDefault();
+          stops[ev.shiftKey ? stops.length - 1 : 0]?.focus();
+        }
       }
 
       overlay.addEventListener("click", (ev) => {
@@ -1437,9 +1456,9 @@
         return { action, button };
       });
       document.addEventListener("keydown", onKeyDown, true);
-      modal.appendChild(icon);
+      if (!content) modal.appendChild(icon);
       modal.appendChild(titleNode);
-      modal.appendChild(detailNode);
+      modal.appendChild(content || detailNode);
       if (checkboxRow) modal.appendChild(checkboxRow);
       modal.appendChild(actionsNode);
       overlay.appendChild(modal);

@@ -384,8 +384,17 @@ function unregisterHermesPlugin(options = {}) {
   let removed = false;
   try {
     if (fs.existsSync(pluginDir)) {
-      fs.rmSync(pluginDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-      removed = true;
+      for (const file of MANAGED_PLUGIN_FILES) {
+        const target = path.join(pluginDir, file);
+        if (!fs.existsSync(target)) continue;
+        fs.rmSync(target, { force: true });
+        removed = true;
+      }
+      try {
+        fs.rmdirSync(pluginDir);
+      } catch (err) {
+        if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(err.code)) throw err;
+      }
     }
   } catch (err) {
     return {

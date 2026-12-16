@@ -221,6 +221,11 @@ function syncClawdAgentFromBuiltin(filePath, options = {}) {
     if (err.code !== "ENOENT") throw err;
   }
 
+  // A user may already have a profile called clawd. Leave its settings
+  // intact; the normal hook merge below can still register lifecycle hooks.
+  if (current && current.description !== CLAWD_AGENT_DESCRIPTION) {
+    return { synced: true, changed: false };
+  }
   const result = generateClawdTemplateFromBuiltin(options);
 
   if (!result.template) {
@@ -250,9 +255,8 @@ function syncClawdAgentFromBuiltin(filePath, options = {}) {
       desired[key] = result.template[key];
     }
   }
-  desired.hooks = current && current.hooks && typeof current.hooks === "object"
-    ? current.hooks
-    : {};
+  Object.assign(desired, current);
+  desired.hooks = current?.hooks && typeof current.hooks === "object" ? current.hooks : {};
 
   if (!current || JSON.stringify(current) !== JSON.stringify(desired)) {
     writeJsonAtomic(filePath, desired);

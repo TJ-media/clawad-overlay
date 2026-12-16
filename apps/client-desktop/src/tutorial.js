@@ -78,6 +78,11 @@ module.exports = function initTutorial(ctx = {}) {
     win.webContents.send("tutorial:state", buildState());
   }
 
+  function sendAgentActivity(payload) {
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
+    win.webContents.send("tutorial:agent-activity", payload);
+  }
+
   function applyZoom() {
     if (!win || win.isDestroyed() || !win.webContents) return;
     if (typeof ctx.getTextScale !== "function") return;
@@ -112,6 +117,12 @@ module.exports = function initTutorial(ctx = {}) {
         : { status: "error", message: "uninstall not wired" };
       sendState();
       return result;
+    });
+
+    ipcMain.removeHandler("tutorial:add-agent-search-path");
+    ipcMain.handle("tutorial:add-agent-search-path", async (_e, payload) => {
+      if (typeof ctx.addAgentSearchPath !== "function") return { status: "error" };
+      return ctx.addAgentSearchPath(payload, win);
     });
 
     ipcMain.removeHandler("tutorial:register-shortcut");
@@ -240,6 +251,7 @@ module.exports = function initTutorial(ctx = {}) {
   }
 
   return {
+    sendAgentActivity,
     open,
     close,
     sendState,

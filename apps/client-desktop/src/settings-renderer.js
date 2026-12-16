@@ -101,6 +101,12 @@ if (window.settingsAPI && typeof window.settingsAPI.onAgentActivity === "functio
   });
 }
 
+window.settingsAPI?.onOpenAgentDiscovery?.(() => {
+  core.runtime.agentsSubtab = "discover";
+  if (core.state.activeTab === "agents") core.ops.requestRender({ content: true });
+  else core.ops.selectTab("agents");
+});
+
 if (window.settingsAPI && typeof window.settingsAPI.onAnimationPreviewPosterReady === "function") {
   window.settingsAPI.onAnimationPreviewPosterReady((payload) => core.ops.applyAnimationPreviewPoster(payload));
 }
