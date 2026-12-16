@@ -592,13 +592,13 @@ function detectAgentInstallation(descriptor, options = {}) {
 
 // The UI preflight is advisory. Run it again inside the serialized Settings
 // command so a configuration changed after discovery is checked before writing.
-function preflightAgentConnection(agentId, snapshot, { removing = false } = {}) {
+function preflightAgentConnection(agentId, operation, snapshot) {
   const descriptor = getAgentDescriptors().find((item) => item.agentId === agentId);
   if (!descriptor) return null;
-  const options = { fs, env: process.env, platform: process.platform, homeDir: os.homedir(), localDiscovery: true, snapshot };
+  const options = { fs, env: process.env, platform: process.platform, homeDir: os.homedir(), localDiscovery: true, operation, snapshot };
   const paths = resolveAgentPaths(descriptor, options);
   const issue = integrationPlan(descriptor, paths, options).configurationIssue;
-  if (!issue && !removing && agentId === "muse-code" && !findExecutables(agentId, paths, options).matches.length) return "initialize";
+  if (!issue && operation !== "uninstall" && agentId === "muse-code" && !findExecutables(agentId, paths, options).matches.length) return "initialize";
   return issue;
 }
 

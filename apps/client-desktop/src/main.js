@@ -398,7 +398,7 @@ const _settingsController = createSettingsController({
       agentRuntime ? agentRuntime.repairIntegrationForAgent(id, options) : false,
     stopIntegrationForAgent: (id) => agentRuntime ? agentRuntime.stopIntegrationForAgent(id) : false,
     uninstallIntegrationForAgent: (id) => agentRuntime ? agentRuntime.uninstallIntegrationForAgent(id) : false,
-    preflightAgentConnection: (id, snapshot, options) => require("./agent-installation-detector").preflightAgentConnection(id, snapshot, options),
+    preflightAgentConnection: (id, operation, snapshot) => require("./agent-installation-detector").preflightAgentConnection(id, operation, snapshot),
     deployHooksToWsl: async (distro, agentId) => {
       const { deployToWsl } = require("./wsl-deploy");
       return deployToWsl(distro, { agentId, isPackaged: app.isPackaged });

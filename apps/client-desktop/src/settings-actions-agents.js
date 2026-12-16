@@ -513,7 +513,7 @@ async function installAgentIntegration(payload, deps = {}) {
   }
 
   try {
-    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, snapshot);
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, "install", snapshot);
     if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.syncIntegrationForAgent(agentId, {
       ...buildAgentIntegrationOptions(snapshot, agentId),
@@ -570,7 +570,7 @@ async function uninstallAgentIntegration(payload, deps = {}) {
   }
 
   try {
-    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, snapshot, { removing: true });
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, "uninstall", snapshot);
     if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.uninstallIntegrationForAgent(agentId);
     if (result === false) {

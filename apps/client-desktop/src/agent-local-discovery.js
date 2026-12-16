@@ -75,7 +75,7 @@ function findExecutables(agentId, paths, { fs, homeDir, env, platform }) {
   return { matches: [...matches.values()], customPaths };
 }
 
-function preflightFile(file, { fs, platform }) {
+function preflightFile(file, { fs, platform }, { jsonc = false } = {}) {
   for (let target = file; target; target = path.dirname(target)) {
     try {
       const stat = fs.statSync(target);
@@ -98,7 +98,7 @@ function preflightFile(file, { fs, platform }) {
           return "corrupt";
         }
         continue;
-      } else if (file.endsWith(".jsonc")) {
+      } else if (jsonc || file.endsWith(".jsonc")) {
         const errors = [];
         value = require("jsonc-parser").parse(text, errors, { allowTrailingComma: true });
         if (errors.length) return "corrupt";
@@ -143,7 +143,7 @@ function integrationPlan(descriptor, paths, options) {
   } else if (agentId === "mimocode") {
     writeTargets = require("../agents/opencode-family").getFamilyConfig(agentId).configCandidates
       .map((name) => path.join(paths.parentDir, name));
-  } else if (agentId === "codex") {
+  } else if (agentId === "codex" && options.operation !== "uninstall") {
     writeTargets.push(path.join(paths.parentDir, "config.toml"));
   } else if (agentId === "pi" || agentId === "hermes") {
     writeTargets = (agentId === "pi"
@@ -156,7 +156,8 @@ function integrationPlan(descriptor, paths, options) {
     extraTargets.push(paths.configFilePath);
   }
   const checkedTargets = agentId === "kiro-cli" ? [...writeTargets, ...extraTargets] : writeTargets;
-  const issue = checkedTargets.map((file) => preflightFile(file, options)).find(Boolean);
+  // MiMo merges all of its candidate files using JSONC, including .json files.
+  const issue = checkedTargets.map((file) => preflightFile(file, options, { jsonc: agentId === "mimocode" })).find(Boolean);
   let museIssue = null;
   if (agentId === "muse-code") {
     if (options.platform !== "darwin" || process.arch !== "arm64") museIssue = "musePlatform";
