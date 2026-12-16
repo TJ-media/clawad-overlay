@@ -8,7 +8,7 @@
 
 **自定义 HTTP Agent** — Settings 可以注册其他本机可执行文件并分配稳定的 `custom-...` ID，但“注册”不会自动安装 hook，也不会让普通应用自动上报事件。自定义 Agent v1 仅支持状态：应用或你编写的 adapter 必须主动向 Clawd 运行时的 `/state` 地址 POST 生命周期事件；权限决定仍留在应用自己的界面中。动态端口发现、请求体、三平台示例以及禁用/移除语义见 [custom-agent-http.md](custom-agent-http.md)。
 
-**Muse Code** — 在设置或首次引导中查找并连接 Muse Code。Apple 芯片 Mac 已验证官方 1.4.28 版本。使用独立配置时，请让 Claw-Ad 与 Muse Code 读取同一个 `XDG_CONFIG_HOME`，并启动新会话以加载用户钩子。请在 Muse Code 中处理审批。加载项目钩子仍需信任工作区。Muse Code 的活动暂不计入广告。[Muse Code 配置](https://dev.meta.ai/docs/muse-code/configuration)
+**Muse Code** — 在设置或首次引导中查找并连接 Muse Code。Apple 芯片 Mac 已验证官方 1.4.28 版本。使用独立配置时，请让 Claw-Ad 与 Muse Code 读取同一个 `XDG_CONFIG_HOME`，并启动新会话以加载用户钩子。请在 Muse Code 中处理审批。加载项目钩子仍需信任工作区。如需启用 Muse Code 的广告活动检测，请使用支持此功能的 Claw-Ad CLI 运行 `clawad activity enable muse-code`，然后启动新会话。如果之前仅注册了状态显示功能，请重新运行此命令。[Muse Code 配置](https://dev.meta.ai/docs/muse-code/configuration)
 
 **Claude Code** — 开箱即用。Clawd 启动时会自动注册 hooks。只有在确认 Claude Code 版本兼容时才会注册 versioned hooks（`PreCompact`、`PostCompact`、`StopFailure`）；如果版本无法确认，会自动回退到核心 hooks，并清理旧的不兼容条目。除了监听 `~/.claude/settings.json` 所在目录的变化外，Clawd 还会每 5 分钟做一次只读健康巡检——即使 hook 脚本是在系统 Temp 等其他目录被清理、且 `settings.json` 本身完全没变化，也能发现并自动修复。同一问题连续自动修复 3 次仍失败会停止自动重试，Doctor 会提示手动 Fix；如果是当前安装包自身的 hook 脚本缺失（例如安装损坏），Clawd 不会盲目重写配置，会提示重新安装或重新解压。
 
