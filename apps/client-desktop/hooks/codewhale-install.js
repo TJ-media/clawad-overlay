@@ -25,6 +25,7 @@ const {
   asarUnpackedPath,
   extractExistingNodeBinFromCommands,
   formatNodeHookCommand,
+  writeTextAtomic,
 } = require("./json-utils");
 const { resolveNodeBin } = require("./server-config");
 
@@ -40,6 +41,7 @@ const HOOK_ENTRIES = [
   ["session_start", true],
   ["session_end", false],
   ["message_submit", true],
+  ["turn_end", true],
   ["tool_call_before", true],
   ["tool_call_after", true],
   ["mode_change", true],
@@ -199,18 +201,10 @@ function sectionIsManagedHook(section) {
   return sectionHasMarker(section) || sectionHasClawdHookCommand(section);
 }
 
-function ensureHooksEnabled(section) {
-  if (!section || section.header !== "hooks") return false;
-  const enabledIdx = section.lines.findIndex((line) => /^\s*enabled\s*=/.test(String(line || "")));
-  if (enabledIdx >= 0) {
-    if (/^\s*enabled\s*=\s*true(?:\s*(?:#.*)?)?$/.test(String(section.lines[enabledIdx] || ""))) {
-      return false;
-    }
-    section.lines[enabledIdx] = "enabled = true";
-    return true;
+function setDefaultHooksEnabled(section) {
+  if (!section.lines.some((line) => /^\s*enabled\s*=/.test(String(line || "")))) {
+    section.lines.splice(1, 0, "enabled = true");
   }
-  section.lines.splice(1, 0, "enabled = true");
-  return true;
 }
 
 function buildClawdHookSections(hookScriptPath, options = {}) {
@@ -236,12 +230,14 @@ function registerCodewhaleHooks(options = {}) {
     if (!options.silent) {
       console.log("Clawd: ~/.codewhale/ not found — skipping CodeWhale hook registration");
     }
-    return { added: 0, removed: 0, updated: 0, skipped: true };
+    return { added: 0, removed: 0, updated: 0, skipped: true, installed: false };
   }
 
   let content;
+  let mode;
   try {
     content = fs.readFileSync(configPath, "utf8");
+    mode = fs.statSync(configPath).mode & 0o777;
   } catch (err) {
     if (err.code === "ENOENT") {
       content = "";
@@ -262,15 +258,13 @@ function registerCodewhaleHooks(options = {}) {
       "",
     ].join("\n");
 
-    const dir = path.dirname(configPath);
-    if (!configDirExists) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(configPath, newContent, "utf8");
+    writeTextAtomic(configPath, newContent, { mode });
 
     if (!options.silent) {
       console.log(`Clawd CodeWhale hooks → ${configPath}`);
       console.log(`  Created config with ${HOOK_ENTRIES.length} hooks`);
     }
-    return { added: HOOK_ENTRIES.length, removed: 0, updated: 0, skipped: false };
+    return { added: HOOK_ENTRIES.length, removed: 0, updated: 0, skipped: false, installed: true };
   }
 
   // Parse existing config
@@ -305,7 +299,7 @@ function registerCodewhaleHooks(options = {}) {
     sections.push({ header: "hooks", startLine: -1, lines: ["[hooks]", "enabled = true"] });
     hooksIdx = sections.length - 1;
   } else {
-    ensureHooksEnabled(sections[hooksIdx]);
+    setDefaultHooksEnabled(sections[hooksIdx]);
   }
 
   // Insert managed entries (as raw strings — we insert them into the sections array)
@@ -334,12 +328,7 @@ function registerCodewhaleHooks(options = {}) {
   const updated = newContent !== content;
   const removed = updated ? matchedManagedHooks : 0;
 
-  if (updated) {
-    // Atomic write
-    const tmpPath = path.join(configDir, `.config.${process.pid}.${Date.now()}.tmp`);
-    fs.writeFileSync(tmpPath, newContent, "utf8");
-    fs.renameSync(tmpPath, configPath);
-  }
+  if (updated) writeTextAtomic(configPath, newContent, { mode });
 
   const added = updated ? HOOK_ENTRIES.length : 0;
   if (!options.silent) {
@@ -351,7 +340,7 @@ function registerCodewhaleHooks(options = {}) {
     }
   }
 
-  return { added, removed, updated, skipped: !updated };
+  return { added, removed, updated, skipped: !updated, installed: true };
 }
 
 function unregisterCodewhaleHooks(options = {}) {
@@ -393,10 +382,7 @@ function unregisterCodewhaleHooks(options = {}) {
   }
 
   const newContent = newLines.join("\n").trim() + "\n";
-  const configDir = path.dirname(configPath);
-  const tmpPath = path.join(configDir, `.config.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmpPath, newContent, "utf8");
-  fs.renameSync(tmpPath, configPath);
+  writeTextAtomic(configPath, newContent, { mode: fs.statSync(configPath).mode & 0o777 });
 
   if (!options.silent) {
     console.log(`Clawd CodeWhale hooks removed: ${removed}`);
@@ -419,7 +405,6 @@ module.exports = {
     sectionHasMarker,
     sectionHasClawdHookCommand,
     sectionIsManagedHook,
-    ensureHooksEnabled,
     buildClawdHookSections,
     extractExistingCodewhaleNodeBin,
     envConfigPath,

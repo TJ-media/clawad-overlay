@@ -7,7 +7,7 @@ const { EventEmitter } = require("node:events");
 
 const AD_WINDOW_MODULE = require.resolve("../src/clawad-ad-window");
 
-function loadAdWindowWithFakes({ BrowserWindow, runtime, authState = null, ipcMain = null, syncRunner = null }) {
+function loadAdWindowWithFakes({ BrowserWindow, runtime, authState = null, ipcMain = null, syncRunner = null, powerMonitor = null }) {
   delete require.cache[AD_WINDOW_MODULE];
   const originalLoad = Module._load;
   Module._load = function patchedLoad(request, parent, isMain) {
@@ -16,6 +16,7 @@ function loadAdWindowWithFakes({ BrowserWindow, runtime, authState = null, ipcMa
         return {
           BrowserWindow,
           ipcMain: ipcMain || { on() {}, removeAllListeners() {} },
+          powerMonitor,
           shell: { openExternal() {} },
         };
       }
@@ -23,7 +24,7 @@ function loadAdWindowWithFakes({ BrowserWindow, runtime, authState = null, ipcMa
       if (request === "./clawad-cli-bridge") {
         return { createSiblingCommandRunner: () => syncRunner || { run: () => false } };
       }
-      if (request === "./clawad-auth-state") return { readAuthState: () => authState, startLogin: () => ({ status: "started" }) };
+      if (request === "./clawad-auth-state") return { readAuthState: () => typeof authState === "function" ? authState() : authState, startLogin: () => ({ status: "started" }) };
       if (request === "./clawad-surface-lock") {
         return {
           ownsAdSurface: () => true,
@@ -70,6 +71,7 @@ function createFakeBrowserWindow(instances) {
     setBounds(bounds) { this.boundsCalls.push({ ...bounds }); }
     setIgnoreMouseEvents() {}
     showInactive() { this.visible = true; }
+    hide() { this.visible = false; }
   };
 }
 
@@ -87,6 +89,48 @@ function createFakeIpcMain() {
 }
 
 describe("clawad-ad-window", () => {
+  it("절전 전에 광고 구간을 닫고 복귀 후 새 표시를 평가한다", () => {
+    const instances = [];
+    const powerMonitor = new EventEmitter();
+    const scheduled = [];
+    let ticks = 0;
+    let stops = 0;
+    const runtime = {
+      dataDir: "test-fixture",
+      stop: () => { stops += 1; },
+      tick: () => {
+        ticks += 1;
+        return { renderId: "fixture", text: "광고", maxWidthPx: 320 };
+      },
+    };
+    const BrowserWindow = createFakeBrowserWindow(instances);
+    const init = loadAdWindowWithFakes({ BrowserWindow, runtime, powerMonitor });
+    const ad = init({
+      getPetWindowBounds: () => ({ x: 0, y: 0, width: 80, height: 80 }),
+      watch: () => ({ close() {} }),
+      setTimeout: (callback, ms) => {
+        const timer = { callback, ms };
+        scheduled.push(timer);
+        return timer;
+      },
+      clearTimeout: (timer) => scheduled.splice(scheduled.indexOf(timer), 1),
+    });
+    ad.start();
+    assert.equal(instances[0].visible, true);
+    powerMonitor.emit("suspend");
+    assert.equal(stops, 1);
+    assert.equal(instances[0].visible, false);
+    ad.tick();
+    assert.equal(ticks, 1);
+    powerMonitor.emit("resume");
+    scheduled.shift().callback();
+    assert.equal(ticks, 2);
+    assert.equal(instances[0].visible, true);
+    ad.cleanup();
+    assert.equal(powerMonitor.listenerCount("suspend"), 0);
+    assert.equal(powerMonitor.listenerCount("resume"), 0);
+  });
+
   it("Windows 광고창은 owned parent를 두지 않아 펫 아래 z-order가 가능하다 (CLAW-287)", {
     skip: process.platform !== "win32",
   }, () => {
@@ -380,6 +424,35 @@ describe("clawad-ad-window", () => {
       { x: 220, y: 136, width: 320, height: 55 },
     ]);
   });
+  it("로그아웃하면 표시 중인 광고를 닫고 늦은 ACK를 무시한다", () => {
+    const instances = [];
+    const ipcMain = createFakeIpcMain();
+    let authState = { status: "ok", canLogin: true };
+    let stops = 0;
+    let confirms = 0;
+    const runtime = {
+      dataDir: "test-fixture",
+      stop: () => { stops += 1; },
+      confirmRendered: () => { confirms += 1; return true; },
+      tick: () => ({ renderId: "test-ad", text: "광고", maxWidthPx: 320 }),
+    };
+    const BrowserWindow = createFakeBrowserWindow(instances);
+    const init = loadAdWindowWithFakes({ BrowserWindow, runtime, ipcMain, authState: () => authState });
+    const ad = init({
+      getPetWindowBounds: () => ({ x: 0, y: 0, width: 80, height: 80 }),
+      watch: () => ({ close() {} }),
+    });
+    ad.start();
+    assert.equal(instances[0].sent.at(-1).kind, "ad");
+    authState = { status: "logged-out", canLogin: true };
+    ad.tick();
+    assert.equal(stops, 1);
+    assert.equal(instances[0].sent.at(-1).kind, "login");
+    ipcMain.emit("clawad-ad:painted", { sender: instances[0].webContents }, "test-ad");
+    assert.equal(confirms, 0);
+    ad.cleanup();
+  });
+
   // 로그인 전에는 이 안내판이 유일한 로그인 진입점이다. 광고·안내 문구보다 먼저 뜨고,
   // 안내 문구와 달리 끌 수 없어야 한다 — 끄면 사용자가 다시 부를 방법이 없다.
   it("로그인 전에는 끌 수 없는 로그인 안내를 광고보다 먼저 띄운다", () => {

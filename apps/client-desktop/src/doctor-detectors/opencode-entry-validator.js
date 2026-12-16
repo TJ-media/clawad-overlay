@@ -40,7 +40,9 @@ function validateOpencodeEntry(entry, options = {}) {
     return { ok: false, reason: "index-mjs-missing" };
   }
 
-  for (const segments of FAMILY_SHARED_FILES) {
+  const required = path.basename(entry) === "opencode-v2-plugin"
+    ? [["..", "native-activity.mjs"], ["..", "server-config.js"]] : FAMILY_SHARED_FILES;
+  for (const segments of required) {
     const sharedPath = path.join(entry, ...segments);
     if (!fsImpl.existsSync(sharedPath)) {
       return { ok: false, reason: "family-core-missing", missing: sharedPath };

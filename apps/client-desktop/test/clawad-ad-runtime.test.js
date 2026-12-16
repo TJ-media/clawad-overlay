@@ -708,3 +708,69 @@ test("소진 신호는 광고 표시를 막지 않는다 — 재고가 남아 �
 
   assert.ok(runtimeWithRecorder(data).runtime.tick(Date.now()), "번들이 있으면 광고가 우선이다");
 });
+
+test("활성 신규 작업은 소유 프로세스가 살아 있고 stale 경계 이내일 때만 표시한다", (t) => {
+  const data = makeData({ active: false });
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const dir = path.join(data, "work-state");
+  const now = Date.now();
+  const put = (key, ownerPid, startedAt) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, key.repeat(32) + ".json"), JSON.stringify({
+      version: 1, active: true, pendingEnd: true, ownerPid, startedAt, updatedAt: startedAt, intervals: [],
+    }));
+  };
+  put("a", 2147483647, now - 100);
+  assert.equal(isWorkRunning(data, now, POLICY.staleActiveMs), false);
+  put("b", process.pid, now - POLICY.staleActiveMs);
+  assert.equal(isWorkRunning(data, now, POLICY.staleActiveMs), true);
+  assert.equal(isWorkRunning(data, now + 1, POLICY.staleActiveMs), false);
+  put("b", process.pid, now + 1);
+  assert.equal(isWorkRunning(data, now, POLICY.staleActiveMs), false);
+});
+
+test("캐시 만료·삭제와 CLI 일시중지 뒤의 페인트 ACK는 표시 구간을 열지 않는다", (t) => {
+  const now = Date.now();
+  for (const exit of ["expired", "cache-cleared", "paused", "policy-cleared"]) {
+    const data = makeData({ bundles: [bundle("token.a", { expiresAt: now + 1000 })] });
+    t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+    const runtime = createAdRuntime({ dataDir: data, requireRenderAck: true, strictActivity: true });
+    const { renderId } = runtime.tick(now);
+    if (exit === "cache-cleared") fs.writeFileSync(path.join(data, "bundles.json"), "[]");
+    if (exit === "paused") fs.writeFileSync(path.join(data, "paused"), "fixture");
+    if (exit === "policy-cleared") fs.unlinkSync(path.join(data, "overlay-policy.json"));
+    const ackAt = exit === "expired" ? now + 1000 : now + 1;
+    assert.equal(runtime.confirmRendered(renderId, ackAt), false, exit);
+    assert.equal(runtime.tick(ackAt), null, exit);
+    assert.deepEqual(spoolFiles(data), []);
+  }
+});
+
+test("일시중지가 진행 중인 표시를 끊고 재개 후 새 페인트 ACK가 필요하다", (t) => {
+  const data = makeData();
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const now = Date.now();
+  const runtime = createAdRuntime({ dataDir: data, requireRenderAck: true, strictActivity: true });
+  const first = runtime.tick(now);
+  assert.equal(runtime.confirmRendered(first.renderId, now), true);
+  const pause = path.join(data, "paused");
+  fs.writeFileSync(pause, "fixture");
+  assert.equal(runtime.tick(now + POLICY.minViewMs - 1), null);
+  fs.unlinkSync(pause);
+  const resumed = runtime.tick(now + 20_000);
+  assert.notEqual(resumed.renderId, first.renderId);
+  assert.equal(runtime.confirmRendered(first.renderId, now + 20_000), false);
+  runtime.stop(now + 30_000);
+  assert.deepEqual(spoolFiles(data), []);
+});
+
+test("이미 ACK된 광고는 번들 만료 시각까지만 연속 표시로 기록한다", (t) => {
+  const now = Date.now();
+  const expiresAt = now + POLICY.minViewMs;
+  const data = makeData({ bundles: [bundle("token.a", { expiresAt })] });
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const runtime = createAdRuntime({ dataDir: data, requireRenderAck: true, strictActivity: true });
+  assert.equal(runtime.confirmRendered(runtime.tick(now).renderId, now), true);
+  assert.equal(runtime.tick(expiresAt + 500), null);
+  assert.equal(spoolContents(data)[0].displayEndedAt, expiresAt);
+});

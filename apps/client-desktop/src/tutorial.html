@@ -202,20 +202,29 @@ body { user-select: none; }
 .ag-panel-action {
   flex: 0 0 auto;
   min-width: 118px;
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 7px 11px;
-  color: var(--accent-text);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
+.ag-panel-action:hover:not(:disabled) { background: var(--surface-alt); }
+.ag-panel-action:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.ag-panel-action:disabled { cursor: default; }
+.ag-panel-action:disabled:not(.install, .cleanup) {
+  background: var(--surface-alt);
+  color: color-mix(in srgb, var(--muted) 85%, var(--text));
+}
+.ag-panel-action:is(.install, .cleanup) { color: var(--accent-text); }
+.ag-panel-action:is(.install, .cleanup):disabled { opacity: 0.6; }
 .ag-panel-action.install { background: var(--accent); border-color: var(--accent); }
 .ag-panel-action.install:hover:not(:disabled) { background: var(--accent-hover); }
 .ag-panel-action.cleanup { background: var(--warn); border-color: var(--warn); }
 .ag-panel-action.cleanup:hover:not(:disabled) { filter: brightness(0.96); }
-.ag-panel-action:disabled { opacity: 0.6; cursor: default; }
 .ag-row {
   position: relative;
   display: grid;
@@ -229,20 +238,13 @@ body { user-select: none; }
 .ag-row:last-child { border-bottom: 0; }
 .ag-row.selectable { cursor: pointer; }
 .ag-row.selectable:hover { background: color-mix(in srgb, var(--surface) 92%, var(--surface-alt)); }
-.ag-row.active { grid-template-columns: 18px 30px minmax(0, 1fr); }
+.ag-row.active { grid-template-columns: 30px minmax(0, 1fr); }
 .ag-check {
   width: 15px;
   height: 15px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
-}
-.ag-ok {
-  color: var(--ok);
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1;
-  text-align: center;
 }
 .ag-avatar {
   display: inline-flex;
@@ -285,6 +287,56 @@ body { user-select: none; }
   white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
+}
+[data-agent-next][hidden] {
+  display: none;
+}
+.ag-discovery-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.ag-integration-detail, .ag-catalog > summary {
+  padding: 8px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ag-integration-detail summary, .ag-catalog > summary { cursor: pointer; }
+.ag-integration-detail p { margin: 6px 0; }
+.ag-integration-detail button + button { margin-inline-start: 8px; }
+.ag-integration-detail .agent-discovery-warning {
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 8px;
+}
+.ag-integration-detail .agent-technical-details {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 4px;
+}
+.ag-integration-detail summary:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+.ag-integration-detail .agent-technical-details > summary {
+  color: var(--text);
+  padding: 4px 0;
+}
+.ag-integration-detail .agent-technical-body {
+  padding-inline-start: 14px;
+  white-space: pre-line;
+}
+.ag-catalog-row { grid-template-columns: 30px minmax(0, 1fr); }
+.ag-search {
+  margin: 8px 14px;
+  padding: 7px 9px;
+  max-width: calc(100% - 28px);
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 .ag-tag {
   flex: 0 0 auto;
@@ -483,6 +535,7 @@ body { user-select: none; }
   <div class="footer" id="footer"></div>
 </div>
 <script src="shortcut-actions.js"></script>
+<script src="agent-discovery.js"></script>
 <script src="tutorial-renderer.js"></script>
 </body>
 </html>

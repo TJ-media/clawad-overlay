@@ -363,6 +363,14 @@ let floatingWindowRuntime = null;
 let _clawadAd = null;
 let codexPetMain = null;
 let discordPresenceBridge = null;
+const lastLocalAgentStateAt = new Map();
+
+function sendLocalAgentActivity(agentId, timestamp) {
+  const payload = { agentId, timestamp, localDiscovery: true };
+  broadcastSettingsWindow("settings:agent-activity", payload);
+  _tutorial.sendAgentActivity(payload);
+}
+
 const shortcutHandlers = {
   togglePet: () => togglePetVisibility(),
 };
@@ -390,6 +398,7 @@ const _settingsController = createSettingsController({
       agentRuntime ? agentRuntime.repairIntegrationForAgent(id, options) : false,
     stopIntegrationForAgent: (id) => agentRuntime ? agentRuntime.stopIntegrationForAgent(id) : false,
     uninstallIntegrationForAgent: (id) => agentRuntime ? agentRuntime.uninstallIntegrationForAgent(id) : false,
+    preflightAgentConnection: (id, operation, snapshot) => require("./agent-installation-detector").preflightAgentConnection(id, operation, snapshot),
     deployHooksToWsl: async (distro, agentId) => {
       const { deployToWsl } = require("./wsl-deploy");
       return deployToWsl(distro, { agentId, isPackaged: app.isPackaged });
@@ -411,7 +420,10 @@ const _settingsController = createSettingsController({
       ? _server.repairRuntimeStatus()
       : false,
     restartClawd: _restartClawdNow,
-    clearSessionsByAgent: (id) => agentRuntime ? agentRuntime.clearSessionsByAgent(id) : 0,
+    clearSessionsByAgent: (id) => {
+      if (lastLocalAgentStateAt.delete(id)) sendLocalAgentActivity(id, null);
+      return agentRuntime ? agentRuntime.clearSessionsByAgent(id) : 0;
+    },
     dismissPermissionsByAgent: (id, options) => agentRuntime ? agentRuntime.dismissPermissionsByAgent(id, options) : 0,
     clearRecentHookEvents: (id) => _server.clearRecentHookEvents(id),
     identifyCustomApplication: (sourcePath) => require("./custom-applications").identifyCustomApplication(sourcePath),
@@ -1956,15 +1968,17 @@ function buildTutorialAgentOnboardingState() {
   const { INSTALLABLE_AGENT_IDS } = require("./settings-actions-agents");
   const { bucketAgentsForTutorial } = require("./tutorial-agent-buckets");
   let detection = { agents: [] };
+  const snapshot = _settingsController.getSnapshot();
   try {
-    detection = detectAgentInstallations({ skipDefaultIntegrations: false }) || detection;
+    detection = detectAgentInstallations({ localDiscovery: true, skipDefaultIntegrations: false, snapshot }) || detection;
   } catch (err) {
     console.warn("Clawd: tutorial agent detection failed:", err && err.message);
   }
   return bucketAgentsForTutorial({
     detectionAgents: detection.agents,
-    agentsPref: _settingsController.get("agents") || {},
+    agentsPref: snapshot.agents,
     installableIds: INSTALLABLE_AGENT_IDS,
+    lastLocalAgentStateAt,
   });
 }
 
@@ -2021,7 +2035,10 @@ function getTutorialDoneHeroSvg() {
 
 const _tutorial = require("./tutorial")({
   t: (key) => translate(key),
-  getI18n: () => getDashboardI18nPayload().translations,
+  getI18n: () => ({
+    ...getDashboardI18nPayload().translations,
+    ...require("./agent-discovery-i18n")[lang],
+  }),
   getLang: () => lang,
   getLangs: () => SUPPORTED_LANGS.slice(),
   // Let the user override the (system-seeded) language right from the wizard.
@@ -2041,10 +2058,26 @@ const _tutorial = require("./tutorial")({
   // validates exactly as the Settings → Agents path does.
   installAgent: (agentId) => _settingsController.applyCommand("installAgentIntegration", { agentId }),
   uninstallAgent: (agentId) => _settingsController.applyCommand("uninstallAgentIntegration", { agentId }),
+  addAgentSearchPath: async (payload, parent) => {
+    const { INSTALLABLE_AGENT_IDS } = require("./settings-actions-agents");
+    if (!INSTALLABLE_AGENT_IDS.has(payload?.agentId)) return { status: "error" };
+    const { pickAgentDiscoveryPath } = require("./settings-ipc");
+    const picked = await pickAgentDiscoveryPath({ kind: payload.kind, lang, dialog, parent });
+    if (picked.status !== "ok") return picked;
+    return _settingsController.applyCommand("setAgentCustomDiscoveryPaths", {
+      agentId: payload.agentId, addPath: picked.path,
+    });
+  },
   registerShortcut: (payload) => _settingsController.applyCommand("registerShortcut", payload),
   resetShortcut: (payload) => _settingsController.applyCommand("resetShortcut", payload),
-  // v1: deep-link to a specific tab is deferred — open Settings to its default tab.
-  openSettingsTab: () => settingsWindowRuntime.open(),
+  openSettingsTab: (tab) => {
+    settingsWindowRuntime.open();
+    if (tab !== "agents") return;
+    const window = settingsWindowRuntime.getWindow();
+    const send = () => broadcastSettingsWindow("settings:open-agent-discovery");
+    if (window?.webContents.isLoadingMainFrame()) window.webContents.once("did-finish-load", send);
+    else send();
+  },
   markTutorialSeen: () => {
     _settingsController.applyUpdate("tutorialSeen", true);
   },
@@ -2088,7 +2121,25 @@ getSessionHudWindow = _sessionHud.getWindow;
 getQuotaRingWindow = _sessionHud.getQuotaRingWindow;
 
 // 클로애드 광고 표시 창 (CLAW-90). 펫 아래 한 줄. 표시 판단·스풀 기록은 clawad-ad-runtime이 한다.
+const activityScopes = new Map(getAllAgents().map(({ id }) => [
+  require("node:crypto").createHash("sha256").update(id).digest("hex").slice(0, 32), id,
+]));
+if (process.platform === "darwin" && process.arch === "arm64") {
+  let previous = { agents: _settingsController.get("agents") };
+  _settingsController.subscribeKey("agents", (agents) => {
+    const next = { agents };
+    for (const id of activityScopes.values()) {
+      if (_shouldSyncAgentIntegration(previous, id) && !_shouldSyncAgentIntegration(next, id)) {
+        const { clawadDataDir } = require("./clawad-surface-lock");
+        require("../hooks/native-activity.mjs").discardNative(clawadDataDir(), id);
+      }
+    }
+    previous = next;
+  });
+}
 _clawadAd = require("./clawad-ad-window")({
+  scopeEnabled: scope => activityScopes.has(scope) && _shouldSyncAgentIntegration(
+    { agents: _settingsController.get("agents") }, activityScopes.get(scope)),
   get win() { return win; },
   get petHidden() { return petWindowRuntime.isPetHidden(); },
   get clawadNoticesHidden() { return clawadNoticesHidden; },
@@ -2136,6 +2187,12 @@ const _serverCtx = {
   getCustomAgentIds: () => (_settingsController.get("customApplications") || [])
     .map((application) => application && application.id)
     .filter(Boolean),
+  onLocalAgentState: (agentId) => {
+    if (!getAgent(agentId)) return;
+    const timestamp = Date.now();
+    lastLocalAgentStateAt.set(agentId, timestamp);
+    sendLocalAgentActivity(agentId, timestamp);
+  },
   onHookEventRecorded: (event) => {
     if (!event || event.route !== "state" || event.outcome !== "accepted") return;
     const registered = (_settingsController.get("customApplications") || [])
@@ -2781,6 +2838,7 @@ registerSettingsIpc({
   getSoundMuted: () => soundMuted,
   getSoundVolume: () => soundVolume,
   getAllAgents,
+  getLastLocalAgentStateAt: (agentId) => lastLocalAgentStateAt.get(agentId),
   getHookServerPort: () => getHookServerPort(),
   getRecentHookEvents: (options) => _server.getRecentHookEvents(options),
   checkForUpdates,

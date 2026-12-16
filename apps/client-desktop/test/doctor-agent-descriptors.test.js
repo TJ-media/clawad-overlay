@@ -33,6 +33,7 @@ describe("doctor agent descriptors", () => {
         "qoder",
         "reasonix",
         "qoderwork",
+        "muse-code",
       ]
     );
   });

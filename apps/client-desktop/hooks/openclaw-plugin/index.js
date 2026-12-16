@@ -1,3 +1,4 @@
+import * as activity from "../native-activity.mjs";
 import { readFileSync, statSync } from "fs";
 import { request } from "http";
 import { homedir } from "os";
@@ -148,6 +149,12 @@ function getAgentDisplayName(event, ctx) {
   return normalizeTitle(id);
 }
 
+// Only the direct local CLI form was observed. Gateway and cron callbacks
+// can carry the same root session shape without a person at the terminal.
+export function isLocalAgent(argv) {
+  return argv[2] === "agent" && argv[3] === "--local";
+}
+
 function getSessionId(event, ctx) {
   const value = firstString(
     event && event.sessionId,
@@ -250,6 +257,10 @@ export function createOpenClawRuntime(options = {}) {
 
   function handleHook(hookName, nativeEvent = {}, ctx = {}) {
     const pendingKey = getPendingKey(nativeEvent, ctx);
+    const boundary = { model_call_started: "UserPromptSubmit", model_call_ended: "Stop", session_end: "SessionEnd" }[hookName];
+    if (boundary && isLocalAgent(process.argv) && !ctx?.parentSessionKey && !nativeEvent?.parentSessionId) {
+      activity.recordNative(AGENT_ID, boundary, getSessionId(nativeEvent, ctx), process.pid);
+    }
 
     if (
       hookName === "model_call_started"

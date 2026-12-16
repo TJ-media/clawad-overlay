@@ -155,6 +155,7 @@ function ownsAdSurface() {
 }
 
 module.exports = {
+  isProcessAlive,
   CORRUPT_LOCK_STALE_MS,
   LOCK_FILE_NAME,
   LOCK_OWNER,

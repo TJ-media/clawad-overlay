@@ -183,6 +183,7 @@ describe("QoderWork hook installer", () => {
     assert.ok(result.removed >= QODERWORK_HOOK_EVENTS.length, `removed ${result.removed}`);
 
     settings = readJson(settingsPath);
+    assert.deepStrictEqual(Object.keys(settings.hooks), ["SessionStart"]);
     assert.ok(settings.hooks.SessionStart, "SessionStart key should remain");
     assert.ok(
       settings.hooks.SessionStart.some((e) => e.hooks && e.hooks.some((h) => h.name === "other")),

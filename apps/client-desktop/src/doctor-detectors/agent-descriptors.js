@@ -24,6 +24,7 @@ const qoder = require("../../hooks/qoder-install");
 const reasonix = require("../../hooks/reasonix-install");
 const qoderwork = require("../../hooks/qoderwork-install");
 const workbuddy = require("../../hooks/workbuddy-install");
+const muse = require("../../hooks/muse-code-install");
 
 function agentName(agentId) {
   const agent = getAgent(agentId);
@@ -320,6 +321,18 @@ const AGENT_DESCRIPTORS = Object.freeze([
     nested: true,
     hookEvents: qoderwork.QODERWORK_HOOK_EVENTS,
     hookGroupId: "clawd",
+  }),
+  Object.freeze({
+    agentId: "muse-code",
+    agentName: agentName("muse-code"),
+    eventSource: "hook",
+    parentDir: path.dirname(muse.resolveMuseSettingsPath()),
+    configPath: muse.resolveMuseSettingsPath(),
+    configMode: "file",
+    autoInstall: true,
+    marker: muse.MARKER,
+    nested: true,
+    hookEvents: muse.EVENTS,
   }),
 ]);
 

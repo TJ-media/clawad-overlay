@@ -335,7 +335,8 @@ function unregisterQoderWorkHooks(options = {}) {
     }
 
     if (next.length !== arr.length) {
-      settings.hooks[event] = next;
+      if (next.length) settings.hooks[event] = next;
+      else delete settings.hooks[event];
       changed = true;
     }
   }

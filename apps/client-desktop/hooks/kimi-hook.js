@@ -550,6 +550,7 @@ function main() {
       body_state: body && body.state,
       payload: safePayload,
     });
+    require("./server-config").reportNativeActivity(body, payload);
     if (!body) process.exit(0);
     postStateToRunningServer(
       JSON.stringify(body),

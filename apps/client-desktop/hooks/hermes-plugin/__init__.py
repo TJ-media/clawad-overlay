@@ -7,6 +7,8 @@ a Hermes hook callback.
 
 from __future__ import annotations
 
+import hashlib
+import tempfile
 import json
 import os
 import re
@@ -968,6 +970,97 @@ def _tool_result_has_error(result: Any) -> bool:
         return '"error"' in text[:500].lower()
 
 
+def _record_activity(event: str, session: str) -> None:
+    """Local native call spans. No content or HTTP events enter this path."""
+    if sys.platform != "darwin" or os.uname().machine != "arm64" or os.environ.get("CLAWD_REMOTE"):
+        return
+    if event not in ("UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"):
+        return
+    if not session or len(session) > 256 or session.endswith(":default"):
+        return
+    base = Path(os.environ.get("CLAWAD_DATA") or Path.home() / ".clawad")
+    config = base / "activity-agents/hermes.json"
+    if not config.is_file():
+        return
+    lock = config.with_suffix(".json.lock")
+    acquired = False
+    temp = None
+    try:
+        pid = os.getpid()
+        now = time.time_ns() // 1000000
+        for _ in range(20):
+            try:
+                with lock.open("x") as stream:
+                    acquired = True
+                    json.dump({"pid": pid}, stream)
+                break
+            except FileExistsError:
+                try:
+                    owner = json.loads(lock.read_text(encoding="utf-8-sig")).get("pid")
+                    if isinstance(owner, int) and owner > 1:
+                        os.kill(owner, 0)
+                except ProcessLookupError:
+                    lock.unlink(missing_ok=True)
+                except (ValueError, FileNotFoundError):
+                    pass
+                time.sleep(0.005)
+        if not acquired:
+            return
+        consent = json.loads(config.read_text(encoding="utf-8-sig"))
+        if (consent.get("version") != 1 or consent.get("mode") != "native"
+                or consent.get("enabled") is not True or consent.get("verifiedForAds") is not True):
+            return
+        start = event == "UserPromptSubmit"
+        try:
+            prefs = Path.home() / "Library/Application Support/Claw-Ad/clawd-prefs.json"
+            link = json.loads(prefs.read_text(encoding="utf-8-sig"))["agents"]["hermes"]
+            allowed = link.get("enabled") is True and link.get("integrationInstalled") is True
+        except (OSError, KeyError, ValueError, TypeError, AttributeError):
+            allowed = False
+        if start and (not allowed or (base / "paused").exists()):
+            return
+        scope = hashlib.sha256(b"hermes").hexdigest()[:32]
+        try:
+            cutoff = json.loads((base / "activity-revocations" / (scope + ".json")).read_text(encoding="utf-8-sig"))["through"]
+            if type(cutoff) is not int:
+                return
+        except FileNotFoundError:
+            cutoff = -1
+        key = hashlib.sha256(json.dumps([scope, pid, session]).encode()).hexdigest()[:32]
+        target = base / "work-state" / (key + ".json")
+        state = {"version": 1, "scope": scope, "ownerPid": pid, "active": False, "intervals": []}
+        if target.exists():
+            state = json.loads(target.read_text(encoding="utf-8-sig"))
+        if state["version"] != 1 or state["scope"] != scope or state["ownerPid"] != pid or (not start and not state["active"]):
+            return
+        try:
+            limit = json.loads((base / "overlay-policy.json").read_text(encoding="utf-8-sig"))["activity"]["staleActiveMs"]
+        except (OSError, KeyError, ValueError, TypeError):
+            limit = None
+        valid = isinstance(limit, int) and limit > 0
+        if start:
+            if not valid or now <= cutoff:
+                return
+            state["startedAt"] = now
+        else:
+            began = state.pop("startedAt")
+            if allowed and valid and state.get("pendingEnd") and began > cutoff and 0 <= now - began <= limit:
+                state["intervals"] = (state["intervals"] + [{"startedAt": began, "endedAt": now}])[-32:]
+        state.update(active=start, pendingEnd=start, updatedAt=now, native=True)
+        target.parent.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=target.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump(state, stream)
+        temp.replace(target)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        pass
+    finally:
+        if acquired:
+            lock.unlink(missing_ok=True)
+        if temp:
+            temp.unlink(missing_ok=True)
+
+
 def _handle_hook(event_name: str, **kwargs: Any) -> None:
     started = time.time()
     try:
@@ -991,6 +1084,8 @@ def _handle_hook(event_name: str, **kwargs: Any) -> None:
                 "state_payload": payload,
                 "kwargs": _safe_value(kwargs),
             })
+        if not kwargs.get("parent_session_id") and payload.get("platform") in ("local", "cli", "tui", "oneshot"):
+            _record_activity(payload["event"], payload["session_id"])
         _post_state(payload)
         _finish_session_boundary(event_name, payload)
     except Exception as exc:

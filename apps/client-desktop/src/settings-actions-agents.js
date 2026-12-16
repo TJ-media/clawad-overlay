@@ -45,6 +45,7 @@ const AUTO_REPAIRABLE_AGENT_IDS = new Set([
   "qoder",
   "reasonix",
   "qoderwork",
+  "muse-code",
 ]);
 
 const INSTALLABLE_AGENT_IDS = new Set([
@@ -68,6 +69,7 @@ const INSTALLABLE_AGENT_IDS = new Set([
   "qoder",
   "reasonix",
   "qoderwork",
+  "muse-code",
 ]);
 const SETTABLE_AGENT_FLAGS = AGENT_FLAGS.filter((flag) => flag !== "integrationInstalled");
 const CUSTOM_DISCOVERY_AGENT_IDS = new Set([...INSTALLABLE_AGENT_IDS, "custom"]);
@@ -375,9 +377,16 @@ function setAgentCustomDiscoveryPaths(payload, deps = {}) {
       message: `setAgentCustomDiscoveryPaths does not support ${payload.agentId}`,
     };
   }
-  const rawPaths = Array.isArray(payload.value)
-    ? payload.value
-    : (typeof payload.value === "string" ? payload.value.split(/[;\n]/g) : []);
+  const snapshot = deps.snapshot || {};
+  const current = snapshot.agents && snapshot.agents[payload.agentId];
+  const currentPaths = normalizePathList(payload.agentId === "custom"
+    ? snapshot.customToolDiscoveryPaths : current?.customDiscoveryPaths);
+  const value = typeof payload.addPath === "string" ? [...currentPaths, payload.addPath]
+    : typeof payload.removePath === "string" ? currentPaths.filter((entry) => entry !== payload.removePath)
+      : payload.value;
+  const rawPaths = Array.isArray(value)
+    ? value
+    : (typeof value === "string" ? value.split(/[;\n]/g) : []);
   if (rawPaths.some((entry) => typeof entry !== "string")) {
     return { status: "error", message: "setAgentCustomDiscoveryPaths.value must contain only strings" };
   }
@@ -387,15 +396,10 @@ function setAgentCustomDiscoveryPaths(payload, deps = {}) {
       message: `Discovery paths must be at most ${MAX_CUSTOM_DISCOVERY_PATH_LENGTH} characters`,
     };
   }
-  const paths = normalizePathList(payload.value, { maxEntries: MAX_CUSTOM_DISCOVERY_PATHS + 1 });
+  const paths = normalizePathList(value, { maxEntries: MAX_CUSTOM_DISCOVERY_PATHS + 1 });
   if (paths.length > MAX_CUSTOM_DISCOVERY_PATHS) {
     return { status: "error", message: `Discovery path limit reached (${MAX_CUSTOM_DISCOVERY_PATHS})` };
   }
-  const snapshot = deps.snapshot || {};
-  const current = snapshot.agents && snapshot.agents[payload.agentId];
-  const currentPaths = payload.agentId === "custom"
-    ? normalizePathList(snapshot.customToolDiscoveryPaths)
-    : normalizePathList(current && current.customDiscoveryPaths);
   if (paths.length === currentPaths.length && paths.every((value, index) => value === currentPaths[index])) {
     return { status: "ok", noop: true };
   }
@@ -509,6 +513,8 @@ async function installAgentIntegration(payload, deps = {}) {
   }
 
   try {
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, "install", snapshot);
+    if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.syncIntegrationForAgent(agentId, {
       ...buildAgentIntegrationOptions(snapshot, agentId),
       source: "settings-agent-install",
@@ -527,6 +533,7 @@ async function installAgentIntegration(payload, deps = {}) {
     if (result && typeof result === "object" && result.status && result.status !== "ok") {
       return {
         status: "error",
+        issue: result.issue,
         message: resultMessage(result, `Failed to install ${agentId}`),
       };
     }
@@ -534,6 +541,8 @@ async function installAgentIntegration(payload, deps = {}) {
     return {
       status: "ok",
       message: resultMessage(result, `Installed ${agentId}`),
+      ...(result?.permissionSkippedDueToUserHook ? { warning: "permissionConflict" }
+        : issue === "hooksDisabled" ? { warning: issue } : {}),
       commit: {
         ...buildAgentCommit(snapshot, agentId, {
           integrationInstalled: true,
@@ -561,6 +570,8 @@ async function uninstallAgentIntegration(payload, deps = {}) {
   }
 
   try {
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, "uninstall", snapshot);
+    if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.uninstallIntegrationForAgent(agentId);
     if (result === false) {
       return { status: "error", message: `No automatic integration uninstall is available for ${agentId}` };

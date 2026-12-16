@@ -7,11 +7,12 @@
 
 (function () {
   const api = window.tutorialAPI || {};
+  const discovery = window.ClawadAgentDiscovery;
 
   const STEPS = ["welcome", "agents", "shortcuts", "features", "done"];
   let STATE = {
     i18n: {}, lang: "en", langs: [], heroSrc: "", doneHeroSvg: "", platform: "",
-    agents: { install: [], cleanup: [], active: [] }, shortcuts: [],
+    agents: { install: [], cleanup: [], active: [], unavailable: [] }, shortcuts: [],
   };
   let step = 0;
   // agentIds with an in-flight connect/disconnect action, so we can show a
@@ -20,6 +21,9 @@
   const selected = { install: new Set(), cleanup: new Set() };
   const knownSelectableIds = { install: new Set(), cleanup: new Set() };
   let agentNotice = null;
+  let catalogOpen = false;
+  let catalogQuery = "";
+  let rescanPending = false;
   let shortcutRecordingActionId = null;
   let shortcutRecordingPartial = [];
   let shortcutRecordingError = "";
@@ -71,6 +75,7 @@
     out.agents.install = out.agents.install || [];
     out.agents.cleanup = out.agents.cleanup || [];
     out.agents.active = out.agents.active || [];
+    out.agents.unavailable = out.agents.unavailable || [];
     out.shortcuts = out.shortcuts || [];
     return out;
   }
@@ -90,14 +95,8 @@
     for (const a of list || []) {
       if (!a || !a.agentId) continue;
       live.add(a.agentId);
-      // New install recommendations are selected by default. Cleanup is safer
-      // as explicit opt-in because detector misses can happen.
       if (!knownSelectableIds[kind].has(a.agentId)) {
         knownSelectableIds[kind].add(a.agentId);
-        // Enabling a detected tool is low risk, so preselect it. Cleanup can
-        // break an existing integration if detection missed a nonstandard
-        // install path, so make the user explicitly opt in.
-        if (kind === "install") selected[kind].add(a.agentId);
       }
     }
     for (const id of Array.from(knownSelectableIds[kind])) {
@@ -140,6 +139,7 @@
     let ok = 0;
     let failed = 0;
     let firstError = "";
+    let firstWarning = "";
     try {
       for (const id of ids) {
         let result = null;
@@ -152,9 +152,10 @@
         }
         if (result && result.status === "ok") {
           ok++;
+          if (result.warning && !firstWarning) firstWarning = i18n(`discoveryIssue_${result.warning}`, result.warning);
         } else {
           failed++;
-          if (!firstError) firstError = (result && result.message) || "unknown error";
+          if (!firstError) firstError = discovery?.operationError(result, i18n) || result?.message || "unknown error";
         }
       }
       if (failed > 0) {
@@ -164,8 +165,12 @@
         setAgentNotice(kind, "ok", "tutorialAgentsCleanupDone",
           "Done. The selected Clawd connections were disconnected.", { count: ok });
       } else {
-        setAgentNotice(kind, "ok", "tutorialAgentsInstallDone",
-          "Done. Clawd is listening to the selected tools.", { count: ok });
+        agentNotice = {
+          kind,
+          tone: firstWarning ? "warn" : "ok",
+          text: [i18n("discoveryConnectionRegistered", "Integration registered."),
+            firstWarning].filter(Boolean).join(" "),
+        };
       }
     } finally {
       for (const id of ids) busy.delete(id);
@@ -228,7 +233,6 @@
   }
 
   function statusBadge(kind) {
-    if (kind === "active") return el("span", { class: "ag-tag ok" }, i18n("tutorialAgentsActiveTag", "On"));
     if (kind === "install") return el("span", { class: "ag-tag info" }, i18n("tutorialAgentsInstallTag", "Found"));
     return el("span", { class: "ag-tag warn" }, i18n("tutorialAgentsCleanupTag", "Tool not found"));
   }
@@ -265,20 +269,127 @@
         el("span", { class: "ag-titleline" },
           el("span", { class: "ag-name" }, agentLabel(a)),
           statusBadge(kind)),
-        el("span", { class: "ag-desc" }, rowDesc(kind))));
+        el("span", { class: "ag-desc" }, rowDesc(kind)),
+        kind === "cleanup" ? agentActivity(a) : null));
     if (isBusy) row.appendChild(el("span", { class: "ag-row-busy" }, i18n("tutorialWorking", "Working…")));
     return row;
   }
 
   function activeAgentRow(a) {
     return el("div", { class: "ag-row active" },
-      el("span", { class: "ag-ok", html: "&#10003;" }),
       agentAvatar(a, "active"),
       el("span", { class: "ag-main" },
         el("span", { class: "ag-titleline" },
           el("span", { class: "ag-name" }, agentLabel(a)),
-          statusBadge("active")),
-        el("span", { class: "ag-desc" }, rowDesc("active"))));
+          a.detection?.clawdIntegration?.detected
+            ? el("span", { class: "ag-tag ok" }, i18n("discoveryRegistrationFound"))
+            : el("span", { class: "ag-tag warn" }, i18n("discoveryRegistrationMissing"))),
+        agentActivity(a),
+        a.agentId === "muse-code" && discovery
+          ? el("span", { class: "ag-desc", "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" },
+            i18n("discoveryNext_muse"))
+          : null));
+  }
+
+  function activityText(a) {
+    if (!discovery) return rowDesc("active");
+    const key = discovery.connectionStatus(a);
+    return i18n(key, key).replace("{time}", new Date(a.lastStateAt).toLocaleString(STATE.lang));
+  }
+
+  function agentActivity(a) {
+    return el("span", { class: "ag-desc", "data-agent-activity": a.agentId }, activityText(a));
+  }
+
+  function agentDetails(a, open = false, manual = false) {
+    if (!discovery) return null;
+    const description = discovery.describeAgent(a.agentId, a.capabilities, a.detection, i18n, a);
+    if (!description) return null;
+    const technical = discovery.buildTechnicalDetails(document, i18n,
+      [...description.technical, ...(manual ? [i18n("discoveryPathHelp")] : [])]);
+    const detail = el("details", { class: "ag-integration-detail", open: open ? "" : null },
+      el("summary", {}, i18n("discoveryDetails", "Connection details")),
+      ...description.warnings.map((line) => el("p", { class: "agent-discovery-warning" }, line)),
+      a.agentId === "muse-code" && a.installed ? null
+        : el("p", { "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" }, description.nextStep));
+    if (manual) {
+      detail.appendChild(el("p", {}, i18n("discoveryPathHelpShort", "Add an executable or folder for Claw-Ad to search.")));
+      for (const [kind, key] of [["file", "discoveryChooseFile"], ["directory", "discoveryChooseDir"]]) {
+        detail.appendChild(el("button", {
+          class: "ag-panel-action",
+          onclick: (event) => addSearchPath(a.agentId, kind, event.currentTarget),
+        }, i18n(key, key)));
+      }
+      for (const entry of a.detection?.customPaths || []) {
+        detail.appendChild(el("p", {}, `${entry.path} · ${i18n(`discoveryIssue_${entry.status}`, entry.status)}`));
+      }
+    }
+    detail.appendChild(technical);
+    detail.addEventListener("toggle", () => {
+      if (!detail.open) technical.open = false;
+    });
+    return detail;
+  }
+
+  async function addSearchPath(agentId, kind, button) {
+    if (!api.addAgentSearchPath) return;
+    button.disabled = true;
+    try {
+      const result = await api.addAgentSearchPath(agentId, kind);
+      if (result?.status === "cancel") return;
+      if (result?.status !== "ok") throw new Error(result?.message || i18n("discoveryIssue_invalidPath"));
+      await updateDiscovery();
+    } catch (err) {
+      agentNotice = { tone: "error", text: err.message };
+      render();
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function updateDiscovery() {
+    if (!api.getState || rescanPending) return;
+    rescanPending = true;
+    agentNotice = null;
+    try {
+      adopt(await api.getState());
+    } catch {
+      agentNotice = { tone: "error", text: i18n("discoveryScanFailed", "Scan failed. Try again.") };
+    } finally {
+      rescanPending = false;
+      render();
+    }
+  }
+
+  function buildCatalog(entries) {
+    const list = el("div", {});
+    const filter = () => {
+      list.textContent = "";
+      for (const a of entries) {
+        if (!discovery.matchesAgentName(agentLabel(a), a.agentId, catalogQuery)) continue;
+        list.appendChild(el("div", { class: "ag-row ag-catalog-row" },
+          agentAvatar(a, "cleanup"),
+          el("div", {}, el("span", { class: "ag-name" }, agentLabel(a)))));
+        list.appendChild(agentDetails(a, false, true));
+      }
+    };
+    const catalog = el("details", { class: "ag-panel ag-catalog", open: catalogOpen ? "" : null },
+      el("summary", {}, i18n("discoveryCatalog", "More integrations")),
+      el("input", {
+        class: "ag-search",
+        type: "search",
+        value: catalogQuery,
+        placeholder: i18n("discoverySearch", "Search by tool name"),
+        "aria-label": i18n("discoverySearch", "Search by tool name"),
+        oninput: (event) => {
+          catalogQuery = event.target.value;
+          filter();
+        },
+      }),
+      list);
+    catalog.addEventListener("toggle", () => { catalogOpen = catalog.open; });
+    filter();
+    return catalog;
   }
 
   function activeAgentNoticeNode() {
@@ -299,7 +410,11 @@
           disabled: (isBusy || count === 0) ? "" : null,
           onclick: () => runAgentBatch(kind),
         }, isBusy ? busyFb : i18n(actionKey, actionFb))));
-    for (const a of entries) panel.appendChild(selectableAgentRow(a, kind));
+    for (const a of entries) {
+      panel.appendChild(selectableAgentRow(a, kind));
+      const detail = agentDetails(a, kind === "install" && selected.install.has(a.agentId));
+      if (detail) panel.appendChild(detail);
+    }
     return panel;
   }
 
@@ -312,40 +427,44 @@
     const notice = activeAgentNoticeNode();
     if (notice) wrap.appendChild(notice);
 
-    const hasAny = ag.active.length || ag.install.length || ag.cleanup.length;
-    if (!hasAny) {
+    wrap.appendChild(el("div", { class: "ag-discovery-controls" },
+      el("button", { class: "ag-panel-action", disabled: rescanPending ? "" : null, onclick: (event) => {
+        event.currentTarget.disabled = true;
+        updateDiscovery();
+      } }, i18n("discoveryRescan", "Scan again")),
+      inlineLink(i18n("discoveryOpenSettings", "Manage paths in Settings"),
+        () => api.openSettingsTab && api.openSettingsTab("agents"))));
+    if (!ag.active.length && !ag.install.length && !ag.cleanup.length) {
       wrap.appendChild(el("div", { class: "empty-note" },
         i18n("tutorialAgentsEmpty", "No agents detected yet. You can connect them anytime in Settings → Agents.")));
-      wrap.appendChild(el("div", { style: "margin-top:12px" },
-        inlineLink(i18n("tutorialAgentsOpenSettings", "Open Settings → Agents"),
-          () => api.openSettingsTab && api.openSettingsTab("agents"))));
-      return wrap;
     }
 
     // Actionable recommendations first (enable, then cleanup), confirmation last.
     if (ag.install.length) {
       wrap.appendChild(actionPanel("install", ag.install,
-        "tutorialAgentsInstallLabel", "Recommended to enable",
+        "discoveryCandidates", "Found on this device",
         "tutorialAgentsInstallDesc", "Clawd found these tools on this computer. Select the ones it should follow.",
-        "tutorialAgentsInstallAction", "Enable selected",
+        "discoveryConnectSelected", "Connect selected",
         i18n("tutorialAgentsInstallingSelected", "Enabling…")));
     }
-    if (ag.cleanup.length) {
-      wrap.appendChild(actionPanel("cleanup", ag.cleanup,
-        "tutorialAgentsCleanupLabel", "Recommended cleanup",
-        "tutorialAgentsCleanupDesc", "These Clawd connections still exist, but the tools were not found. Disconnect the ones you no longer use.",
-        "tutorialAgentsCleanupAction", "Disconnect selected",
-        i18n("tutorialAgentsDisconnectingSelected", "Disconnecting…")));
-    }
-    if (ag.active.length) {
+    if (ag.active.length || ag.cleanup.length) {
       const panel = el("section", { class: "ag-panel active" },
         el("div", { class: "ag-panel-head" },
           el("div", { class: "ag-panel-copy" },
-            el("h3", { class: "ag-panel-title" }, i18n("tutorialAgentsActiveLabel", "Already on")),
-            el("p", { class: "ag-panel-desc" }, i18n("tutorialAgentsActiveDesc", "Clawd is set up to listen to these tools.")))));
-      for (const a of ag.active) panel.appendChild(activeAgentRow(a));
+            el("h3", { class: "ag-panel-title" }, i18n("discoveryConnected", "Connected tools")))));
+      for (const a of ag.active) {
+        panel.appendChild(activeAgentRow(a));
+        const detail = agentDetails(a);
+        if (detail) panel.appendChild(detail);
+      }
+      if (ag.cleanup.length) panel.appendChild(actionPanel("cleanup", ag.cleanup,
+        "tutorialAgentsCleanupLabel", "Recommended cleanup",
+        "tutorialAgentsCleanupDesc", "These connections are configured, but the tools were not found.",
+        "tutorialAgentsCleanupAction", "Disconnect selected",
+        i18n("tutorialAgentsDisconnectingSelected", "Disconnecting…")));
       wrap.appendChild(panel);
     }
+    if (discovery && ag.unavailable.length) wrap.appendChild(buildCatalog(ag.unavailable));
     return wrap;
   }
 
@@ -774,6 +893,18 @@
   });
 
   if (api.onState) api.onState((s) => adopt(s));
+  if (api.onAgentActivity) api.onAgentActivity((payload) => {
+    const items = [...STATE.agents.active, ...STATE.agents.cleanup];
+    const agent = items.find((entry) => entry.agentId === payload?.agentId);
+    if (!agent) return;
+    agent.lastStateAt = payload.timestamp;
+    for (const node of document.querySelectorAll("[data-agent-activity]")) {
+      if (node.getAttribute("data-agent-activity") === agent.agentId) node.textContent = activityText(agent);
+    }
+    for (const node of document.querySelectorAll("[data-agent-next]")) {
+      if (node.getAttribute("data-agent-next") === agent.agentId) node.hidden = !discovery.shouldShowNextStep(agent);
+    }
+  });
   if (api.getState) {
     api.getState().then((s) => adopt(s)).catch(() => render());
   } else {

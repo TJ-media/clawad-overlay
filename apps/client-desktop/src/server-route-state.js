@@ -618,6 +618,11 @@ function handleStatePost(req, res, options) {
             ...(codexUserInput ? { transientPermissionEvent: true } : {}),
             ...(agentIdentity.defaulted ? { agentIdDefaulted: true } : {}),
           });
+          if (!shouldDropForDnd() && !preserveState && typeof event === "string" && event
+            && trustedProfileId === "local" && !host && !wslDistro && !agentIdentity.defaulted
+            && typeof ctx.onLocalAgentState === "function") {
+            ctx.onLocalAgentState(agentId);
+          }
         }
         res.writeHead(200, { [CLAWD_SERVER_HEADER]: CLAWD_SERVER_ID });
         res.end("ok");

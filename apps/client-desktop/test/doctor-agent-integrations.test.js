@@ -1661,6 +1661,14 @@ describe("checkAgentIntegrations", () => {
     assert.deepStrictEqual(detail.fixAction, { type: "agent-integration", agentId: "pi" });
   });
 
+  it("recognizes the installed OpenCode v2 subscription", () => {
+    const parentDir = makeTempDir();
+    const descriptor = baseDescriptor({ agentId:"opencode", marker:"opencode-plugin", parentDir,
+      configPath:path.join(parentDir, "opencode.json"), detection:"opencode-plugin" });
+    writeJson(descriptor.configPath, { plugins:[path.resolve(__dirname,"../hooks/opencode-v2-plugin")] });
+    assert.strictEqual(runOne(descriptor).status, "ok");
+  });
+
   it("reports opencode stale absolute plugin paths", () => {
     const root = makeTempDir();
     const parentDir = path.join(root, ".config", "opencode");
