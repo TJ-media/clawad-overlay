@@ -4,6 +4,7 @@ const path = require("path");
 const { profiles } = require("./agent-discovery");
 const copilot = require("../hooks/copilot-install");
 const antigravity = require("../hooks/antigravity-install");
+const { resolveMuseCodeExecutable } = require("../hooks/muse-code-install");
 
 function findExecutables(agentId, paths, { fs, homeDir, env, platform }) {
   const profile = profiles[agentId];
@@ -20,13 +21,16 @@ function findExecutables(agentId, paths, { fs, homeDir, env, platform }) {
     try {
       const stat = fs.statSync(candidate);
       const name = path.basename(candidate).toLowerCase();
+      const museExecutable = agentId === "muse-code" ? resolveMuseCodeExecutable(candidate, platform) : null;
+      if (agentId === "muse-code" && !museExecutable) return false;
       const real = fs.realpathSync(candidate);
       const isBundle = platform === "darwin" && bundleNames.has(name) && stat.isDirectory()
         && fs.statSync(path.join(real, "Contents", "Info.plist")).isFile();
-      const recognized = basenames.has(name) || (cursorAliases.includes(name) && basenames.has(path.basename(real).toLowerCase()));
+      const recognized = agentId === "muse-code" || basenames.has(name)
+        || (cursorAliases.includes(name) && basenames.has(path.basename(real).toLowerCase()));
       const isBinary = recognized && stat.isFile() && (windows || (stat.mode & 0o111) !== 0);
       if (!isBundle && !isBinary) return false;
-      const key = windows ? real.toLowerCase() : real;
+      const key = museExecutable || (windows ? real.toLowerCase() : real);
       if (!matches.has(key)) matches.set(key, candidate);
       return true;
     } catch {
@@ -153,6 +157,16 @@ function integrationPlan(descriptor, paths, options) {
   }
   const checkedTargets = agentId === "kiro-cli" ? [...writeTargets, ...extraTargets] : writeTargets;
   const issue = checkedTargets.map((file) => preflightFile(file, options)).find(Boolean);
+  let museIssue = null;
+  if (agentId === "muse-code") {
+    if (options.platform !== "darwin" || process.arch !== "arm64") museIssue = "musePlatform";
+    else {
+      try {
+        const config = JSON.parse(fs.readFileSync(paths.configPath, "utf8").replace(/^\uFEFF/, ""));
+        if (config.schema_version !== 1) museIssue = "corrupt";
+      } catch {}
+    }
+  }
   let permissionConflict = false;
   if (agentId === "copilot-cli") {
     permissionConflict = copilot.hasUserPermissionHookInOtherFiles(path.dirname(paths.configPath), paths.configPath, { fs })
@@ -165,7 +179,7 @@ function integrationPlan(descriptor, paths, options) {
   return {
     connectionPaths: [...new Set([...writeTargets, ...extraTargets])],
     managedEntry: descriptor.commandMarker || marker,
-    configurationIssue: issue || null,
+    configurationIssue: issue || museIssue || null,
     permissionConflict,
   };
 }

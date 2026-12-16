@@ -54,6 +54,7 @@ readStdinJson()
       if (tmuxClient) body.tmux_client = tmuxClient;
     }
 
+    require("./server-config").reportNativeActivity(body, payload);
     postStateToRunningServer(JSON.stringify(body), { timeoutMs: 100 }, () => {
       process.exit(0);
     });

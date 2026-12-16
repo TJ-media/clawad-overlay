@@ -87,7 +87,7 @@ function makeFamilyInstaller(agentId) {
   function register(options = {}) {
     const configDir = path.join(os.homedir(), ...cfg.configDirSegments);
     const configPath = options.configPath || path.join(configDir, cfg.configFileName);
-    const pluginDir = options.pluginDir || resolvePluginDir();
+    let pluginDir = options.pluginDir || resolvePluginDir();
 
     // Skip if the host's config dir doesn't exist (host not installed) — unless caller overrides
     if (!options.configPath) {
@@ -127,7 +127,20 @@ function makeFamilyInstaller(agentId) {
       }
     }
 
-    if (!Array.isArray(settings.plugin)) settings.plugin = [];
+    const v2 = agentId === "opencode" && (settings.providers || Array.isArray(settings.plugins));
+    const key = v2 ? "plugins" : "plugin";
+    let migrated = false;
+    if (v2 && !options.pluginDir) {
+      if (Array.isArray(settings.plugin)) {
+        const old = settings.plugin;
+        settings.plugin = old.filter(entry => !entryIsExactManagedPlugin(entry, pluginDir));
+        migrated = old.length !== settings.plugin.length;
+        if (migrated && !settings.plugin.length) delete settings.plugin;
+      }
+      pluginDir = path.join(path.dirname(pluginDir), "opencode-v2-plugin");
+    }
+    if (settings[key] !== undefined && !Array.isArray(settings[key])) throw new Error("Invalid plugin list");
+    const entries = settings[key] ||= [];
 
     // Idempotency: match by exact path OR by directory basename on an
     // absolute-path entry. Basename catches stale paths from earlier installs
@@ -140,8 +153,8 @@ function makeFamilyInstaller(agentId) {
     // "/<agent>-plugin". Clawd itself only ever writes absolute paths, so
     // restricting the match to absolute entries is safe.
     let matchIndex = -1;
-    for (let i = 0; i < settings.plugin.length; i++) {
-      const entry = settings.plugin[i];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
       if (typeof entry !== "string") continue;
       if (entry === pluginDir) {
         matchIndex = i;
@@ -151,7 +164,7 @@ function makeFamilyInstaller(agentId) {
       // Platform-agnostic absolute-path check: POSIX (/foo) or Windows (C:/foo).
       // Config files can sync across machines, so we accept either shape.
       const isAbsolute = path.posix.isAbsolute(normalized) || path.win32.isAbsolute(normalized);
-      if (isAbsolute && path.posix.basename(normalized) === PLUGIN_DIR_NAME) {
+      if (isAbsolute && path.posix.basename(normalized) === (v2 ? "opencode-v2-plugin" : PLUGIN_DIR_NAME)) {
         matchIndex = i;
         break;
       }
@@ -160,17 +173,17 @@ function makeFamilyInstaller(agentId) {
     let added = false;
     let skipped = false;
     if (matchIndex === -1) {
-      settings.plugin.push(pluginDir);
+      entries.push(pluginDir);
       added = true;
-    } else if (settings.plugin[matchIndex] !== pluginDir) {
+    } else if (entries[matchIndex] !== pluginDir) {
       // Stale path (e.g. old install location) — update in place
-      settings.plugin[matchIndex] = pluginDir;
+      entries[matchIndex] = pluginDir;
       added = true; // counts as a change for atomic write
     } else {
       skipped = true;
     }
 
-    if (!skipped) {
+    if (!skipped || migrated) {
       writeJsonAtomic(configPath, settings);
     }
 
@@ -202,13 +215,15 @@ function makeFamilyInstaller(agentId) {
       throw new Error(`Failed to read ${configPath}: ${err.message}`);
     }
 
-    if (!Array.isArray(settings.plugin)) {
-      return { removed: 0, changed: false, skipped: true, configPath, pluginDir };
+    const paths = [pluginDir];
+    if (agentId === "opencode" && !options.pluginDir) paths.push(path.join(path.dirname(pluginDir), "opencode-v2-plugin"));
+    let removed = 0;
+    for (const key of agentId === "opencode" ? ["plugin", "plugins"] : ["plugin"]) {
+      if (!Array.isArray(settings[key])) continue;
+      const before = settings[key].length;
+      settings[key] = settings[key].filter(entry => !paths.some(dir => entryIsExactManagedPlugin(entry, dir)));
+      removed += before - settings[key].length;
     }
-
-    const before = settings.plugin.length;
-    settings.plugin = settings.plugin.filter((entry) => !entryIsExactManagedPlugin(entry, pluginDir));
-    const removed = before - settings.plugin.length;
     const changed = removed > 0;
 
     let backupPath = null;

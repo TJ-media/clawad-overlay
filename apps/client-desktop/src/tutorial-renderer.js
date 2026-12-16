@@ -284,7 +284,11 @@
           a.detection?.clawdIntegration?.detected
             ? el("span", { class: "ag-tag ok" }, i18n("discoveryRegistrationFound"))
             : el("span", { class: "ag-tag warn" }, i18n("discoveryRegistrationMissing"))),
-        agentActivity(a)));
+        agentActivity(a),
+        a.agentId === "muse-code" && discovery
+          ? el("span", { class: "ag-desc", "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" },
+            i18n("discoveryNext_muse"))
+          : null));
   }
 
   function activityText(a) {
@@ -306,7 +310,8 @@
     const detail = el("details", { class: "ag-integration-detail", open: open ? "" : null },
       el("summary", {}, i18n("discoveryDetails", "Connection details")),
       ...description.warnings.map((line) => el("p", { class: "agent-discovery-warning" }, line)),
-      el("p", { "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" }, description.nextStep));
+      a.agentId === "muse-code" && a.installed ? null
+        : el("p", { "data-agent-next": a.agentId, hidden: discovery.shouldShowNextStep(a) ? null : "" }, description.nextStep));
     if (manual) {
       detail.appendChild(el("p", {}, i18n("discoveryPathHelpShort", "Add an executable or folder for Claw-Ad to search.")));
       for (const [kind, key] of [["file", "discoveryChooseFile"], ["directory", "discoveryChooseDir"]]) {

@@ -45,6 +45,7 @@ const AUTO_REPAIRABLE_AGENT_IDS = new Set([
   "qoder",
   "reasonix",
   "qoderwork",
+  "muse-code",
 ]);
 
 const INSTALLABLE_AGENT_IDS = new Set([
@@ -68,6 +69,7 @@ const INSTALLABLE_AGENT_IDS = new Set([
   "qoder",
   "reasonix",
   "qoderwork",
+  "muse-code",
 ]);
 const SETTABLE_AGENT_FLAGS = AGENT_FLAGS.filter((flag) => flag !== "integrationInstalled");
 const CUSTOM_DISCOVERY_AGENT_IDS = new Set([...INSTALLABLE_AGENT_IDS, "custom"]);
@@ -511,7 +513,7 @@ async function installAgentIntegration(payload, deps = {}) {
   }
 
   try {
-    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId);
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, snapshot);
     if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.syncIntegrationForAgent(agentId, {
       ...buildAgentIntegrationOptions(snapshot, agentId),
@@ -568,7 +570,7 @@ async function uninstallAgentIntegration(payload, deps = {}) {
   }
 
   try {
-    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId);
+    const issue = typeof deps.preflightAgentConnection === "function" && deps.preflightAgentConnection(agentId, snapshot, { removing: true });
     if (issue && issue !== "hooksDisabled") return { status: "error", issue };
     const result = await deps.uninstallIntegrationForAgent(agentId);
     if (result === false) {

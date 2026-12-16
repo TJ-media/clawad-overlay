@@ -1669,7 +1669,9 @@ function describeOpencodeEntryIssue(reason) {
 }
 
 function checkOpencodeSettings(descriptor, settings, options) {
-  const entry = findOpencodePluginEntry(settings && settings.plugin, descriptor.marker);
+  const modern = descriptor.agentId === "opencode" &&
+    findOpencodePluginEntry(settings?.plugins, "opencode-v2-plugin");
+  const entry = modern || findOpencodePluginEntry(settings && settings.plugin, descriptor.marker);
   if (!entry) {
     return makeDetail(descriptor, "not-connected", {
       level: "warning",

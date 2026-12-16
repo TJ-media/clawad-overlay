@@ -33,11 +33,11 @@ function get(report, id) {
   return report.agents.find((agent) => agent.agentId === id);
 }
 
-test("Settings and onboarding can find all 20 built-ins and separate registration from local detection", (t) => {
+test("Settings and onboarding can find all 21 built-ins and separate registration from local detection", (t) => {
   const options = fixture(t);
   const report = detectAgentInstallations(options);
   const ids = getAllAgents().map((agent) => agent.id);
-  assert.equal(report.agents.length, 20);
+  assert.equal(report.agents.length, 21);
   assert.deepEqual(Object.keys(profiles).sort(), ids.slice().sort());
   assert.deepEqual([...INSTALLABLE_AGENT_IDS].sort(), ids.slice().sort());
   const buckets = bucketAgentsForTutorial({
@@ -47,9 +47,10 @@ test("Settings and onboarding can find all 20 built-ins and separate registratio
   });
   assert.deepEqual(buckets.cleanup.map((entry) => entry.agentId), ["codex"]);
   assert.deepEqual(buckets.install, []);
-  assert.equal(buckets.unavailable.length, 19);
+  assert.equal(buckets.unavailable.length, 20);
   assert.equal(classifyAgent({ connected: true, detection: get(report, "codex") }), "connected");
   assert.equal(buckets.unavailable.some((agent) => matchesAgentName(agent.label, agent.agentId, "  ANTIGRAVITY ")), true);
+  assert.equal(buckets.unavailable.some((agent) => matchesAgentName(agent.label, agent.agentId, "  MUSE CODE ")), true);
   assert.equal(connectionStatus({ installed: false }), "discoveryUnregistered");
   assert.equal(connectionStatus({ installed: true, enabled: false, lastStateAt: 1 }), "discoveryDisabled");
   assert.equal(connectionStatus({ installed: true, enabled: true, lastStateAt: null }), "discoveryWaiting");

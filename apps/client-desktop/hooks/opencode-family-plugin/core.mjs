@@ -36,6 +36,7 @@
 //   A random 32-byte hex token gates the bridge endpoint since localhost
 //   TCP is visible to any process on the machine.
 
+import * as activity from "../native-activity.mjs";
 import { readFileSync, writeFileSync, mkdirSync, promises as fsp } from "fs";
 import { homedir, platform } from "os";
 import { join } from "path";
@@ -769,6 +770,9 @@ export function createOpencodeFamilyPlugin(config) {
           );
 
           debugLog(`MAP ${event.type} → state=${mapped.state} event=${mapped.event}`);
+          if (AGENT_ID === "mimocode" && getEventSessionId(event) && !isChildSessionId(sessionId, _sessionParentById)) {
+            activity.recordNative(AGENT_ID, mapped.event, sessionId, process.pid);
+          }
           sendState(mapped.state, mapped.event, sessionId);
         } catch (err) {
           debugLog(`ERROR in event hook: ${err && err.message}`);

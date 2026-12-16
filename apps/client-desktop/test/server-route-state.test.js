@@ -114,6 +114,31 @@ function callStatePost(body, overrides = {}) {
   });
 }
 
+it("상태 HTTP 요청은 애드워드에 전달돼도 광고 활동을 열지 않는다", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { createAdRuntime } = require("../src/clawad-ad-runtime");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "clawad-state-only-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const now = Date.now();
+  fs.writeFileSync(path.join(dataDir, "overlay-policy.json"), JSON.stringify({
+    version: 1, overlay: { adRotateMs: 15000, idleThresholdMs: 60000, maxWidthPx: 420 },
+    impression: { minViewMs: 5000 }, activity: { staleActiveMs: 3600000 },
+  }));
+  fs.writeFileSync(path.join(dataDir, "bundles.json"), JSON.stringify([
+    { serveToken: "test-only", expiresAt: now + 120000, ad: { text: "fixture", campaignType: "TEST" } },
+  ]));
+  const res = await callStatePost(JSON.stringify({
+    state: "working", event: "UserPromptSubmit", session_id: "fixture", agent_id: "gemini-cli",
+  }));
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.calls.updateSession.length, 1);
+  const runtime = createAdRuntime({ dataDir, strictActivity: true, requireRenderAck: true });
+  assert.strictEqual(runtime.tick(now), null);
+  assert.strictEqual(fs.existsSync(path.join(dataDir, "work-state")), false);
+});
+
 describe("server-route-state health", () => {
   it("returns the same /state health payload and header", () => {
     const res = makeRes();

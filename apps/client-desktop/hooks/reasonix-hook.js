@@ -82,7 +82,7 @@ readStdinJson()
 
     const body = {
       state: mapped,
-      session_id: normalizeReasonixSessionId(payload && payload.session_id),
+      session_id: normalizeReasonixSessionId(payload && (payload.session_id || payload.sessionId)),
       event: hookName,
       agent_id: "reasonix",
     };
@@ -106,6 +106,7 @@ readStdinJson()
       if (Array.isArray(pidChain) && pidChain.length) body.pid_chain = pidChain;
     }
 
+    require("./server-config").reportNativeActivity(body, payload);
     // For Stop: delay the POST so PostToolUse's POST arrives at the server first
     const postFn = () => {
       postStateToRunningServer(JSON.stringify(body), { timeoutMs: 100 }, () => {

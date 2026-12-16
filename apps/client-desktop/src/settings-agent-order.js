@@ -25,6 +25,7 @@ function buildSettingsAgentOrderExports() {
     "openclaw",
     "hermes",
     "reasonix",
+    "muse-code",
   ];
 
   const COLLAPSIBLE_AGENT_PRIORITY_MAP = new Map(

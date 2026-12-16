@@ -41,6 +41,7 @@ const HOOK_ENTRIES = [
   ["session_start", true],
   ["session_end", false],
   ["message_submit", true],
+  ["turn_end", true],
   ["tool_call_before", true],
   ["tool_call_after", true],
   ["mode_change", true],

@@ -398,7 +398,7 @@ const _settingsController = createSettingsController({
       agentRuntime ? agentRuntime.repairIntegrationForAgent(id, options) : false,
     stopIntegrationForAgent: (id) => agentRuntime ? agentRuntime.stopIntegrationForAgent(id) : false,
     uninstallIntegrationForAgent: (id) => agentRuntime ? agentRuntime.uninstallIntegrationForAgent(id) : false,
-    preflightAgentConnection: (id) => require("./agent-installation-detector").preflightAgentConnection(id),
+    preflightAgentConnection: (id, snapshot, options) => require("./agent-installation-detector").preflightAgentConnection(id, snapshot, options),
     deployHooksToWsl: async (distro, agentId) => {
       const { deployToWsl } = require("./wsl-deploy");
       return deployToWsl(distro, { agentId, isPackaged: app.isPackaged });
@@ -2121,7 +2121,25 @@ getSessionHudWindow = _sessionHud.getWindow;
 getQuotaRingWindow = _sessionHud.getQuotaRingWindow;
 
 // 클로애드 광고 표시 창 (CLAW-90). 펫 아래 한 줄. 표시 판단·스풀 기록은 clawad-ad-runtime이 한다.
+const activityScopes = new Map(getAllAgents().map(({ id }) => [
+  require("node:crypto").createHash("sha256").update(id).digest("hex").slice(0, 32), id,
+]));
+if (process.platform === "darwin" && process.arch === "arm64") {
+  let previous = { agents: _settingsController.get("agents") };
+  _settingsController.subscribeKey("agents", (agents) => {
+    const next = { agents };
+    for (const id of activityScopes.values()) {
+      if (_shouldSyncAgentIntegration(previous, id) && !_shouldSyncAgentIntegration(next, id)) {
+        const { clawadDataDir } = require("./clawad-surface-lock");
+        require("../hooks/native-activity.mjs").discardNative(clawadDataDir(), id);
+      }
+    }
+    previous = next;
+  });
+}
 _clawadAd = require("./clawad-ad-window")({
+  scopeEnabled: scope => activityScopes.has(scope) && _shouldSyncAgentIntegration(
+    { agents: _settingsController.get("agents") }, activityScopes.get(scope)),
   get win() { return win; },
   get petHidden() { return petWindowRuntime.isPetHidden(); },
   get clawadNoticesHidden() { return clawadNoticesHidden; },

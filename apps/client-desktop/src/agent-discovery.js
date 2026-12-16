@@ -24,6 +24,7 @@
     qoder:            ["1.1.111", "unverified", ["qodercli", "qoder-cli"]],
     reasonix:         ["2.61.0", "unverified", ["reasonix"]],
     qoderwork:        ["0.9.18", "unverified", ["qoderwork"], ["QoderWork"]],
+    "muse-code":      ["1.4.28", "observed", ["muse"], null, "muse"],
   };
 
   function isCandidate(entry) {
@@ -66,7 +67,7 @@
     const issue = detection?.discoveryIssue;
     const trace = detection?.discoveryReason;
     const hasTechnicalNote = ["claude", "copilot", "gemini", "antigravity", "pi", "kimi",
-      "codebuddy", "codewhale", "opencode"].includes(guide);
+      "codebuddy", "codewhale", "opencode", "muse"].includes(guide);
     const warnings = [
       ...(trace === "trace" ? [t("discoveryTrace")] : []),
       ...(issue ? [t(`discoveryIssue_${issue}`)] : []),
@@ -79,7 +80,7 @@
       ...(detection?.managedEntry ? [t("discoveryEntry").replace("{entry}", detection.managedEntry)] : []),
       t(`discoveryMethod_${method}`),
       t("discoveryMacEvidence").replace("{version}", version).replace("{evidence}", t(`discoveryEvidence_${evidence}`)),
-      t(["hermes", "kiro-cli"].includes(id) ? "discoveryWindowsUnknown" : "discoveryWindows"),
+      t(["hermes", "kiro-cli", "muse-code"].includes(id) ? "discoveryWindowsUnknown" : "discoveryWindows"),
       t(evidence === "unverified" ? "discoveryStateUnverified" : "discoveryStateObserved"),
       t(`discoveryNotifications_${notify}`),
       approvalDetail,

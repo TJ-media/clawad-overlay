@@ -172,6 +172,11 @@ function attach(pi, deps = {}) {
       return waitForDelivery ? Promise.resolve(false) : false;
     }
     const sessionKey = payload && payload.session_id ? payload.session_id : "pi:default";
+    const session = safeCall(() => ctx.sessionManager.getSessionId());
+    if (process.platform === "darwin" && process.arch === "arm64") {
+      try { require("./native-activity.mjs").recordNative(PI_AGENT_ID, event, session, process.pid); }
+      catch { /* Optional activity integration */ }
+    }
     const task = () => Promise.resolve(postStateFn(payload));
     if (waitForDelivery) return chainDelivery(deliveryChains, sessionKey, task);
     task().catch(() => {});

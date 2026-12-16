@@ -4161,6 +4161,38 @@ describe("settings renderer browser environment", () => {
     assert.deepStrictEqual(toasts, ["Integration registered."]);
   });
 
+  it("shows the Muse Code restart instruction only until each enabled connection receives state", () => {
+    const agentId = "muse-code";
+    const harness = loadAgentsTabForTest({
+      snapshot: { agents: { [agentId]: { integrationInstalled: true, enabled: true } } },
+      agentMetadata: [{ id: agentId, name: "Muse Code", eventSource: "hook", capabilities: {} }],
+    });
+    harness.core.ops.requestRender({ content: true });
+    const nextStep = harness.content.querySelector(".agent-discovery-next");
+    const badge = harness.content.querySelector(".agent-discovery-activity");
+    assert.ok(nextStep.classList.contains("row-desc"));
+    const receipt = (timestamp) => harness.core.tabs.agents.applyAgentActivity({
+      localDiscovery: true, agentId, timestamp,
+    });
+    const toggle = (enabled) => {
+      harness.core.state.snapshot.agents[agentId].enabled = enabled;
+      assert.strictEqual(harness.core.tabs.agents.patchInPlace({ agents: true }), true);
+    };
+
+    assert.strictEqual(nextStep.hidden, false);
+    receipt(1700000000000);
+    assert.match(badge.textContent, /Last local state received at/);
+    assert.strictEqual(nextStep.hidden, true);
+    toggle(false);
+    receipt(null);
+    assert.strictEqual(nextStep.hidden, true);
+    toggle(true);
+    assert.match(badge.textContent, /Waiting for local state/);
+    assert.strictEqual(nextStep.hidden, false);
+    receipt(1700000000001);
+    assert.strictEqual(nextStep.hidden, true);
+  });
+
   it("keeps technical information collapsed within detail rows and a cancel-only review", async () => {
     const agentId = "antigravity-cli";
     const commands = [];

@@ -993,6 +993,13 @@
         }
         if (!agent.custom) syncAgentIntegrationBadge(integrationBadge, agent.id);
         text.appendChild(badges);
+        if (agent.id === "muse-code") {
+          const detection = getInstallationHint(agent.id);
+          const key = readers.readAgentIntegrationInstalled(agent.id) || discovery.isCandidate(detection)
+            ? "discoveryNext_muse"
+            : detection?.configurationIssue === "musePlatform" ? "discoveryIssue_musePlatform" : "discoveryNext_museFind";
+          text.appendChild(buildDiscoveryNext(agent, t(key)));
+        }
       },
       buildExtraControls: (ctrl) => {
         if (agent.custom) {
@@ -1029,7 +1036,9 @@
     const rows = [];
     const caps = agent.capabilities || {};
     const description = agent.custom ? null : agentDetails(agent);
-    if (description) rows.push(buildDiscoverySummary(agent, description));
+    if (description && (agent.id !== "muse-code" || description.warnings.length)) {
+      rows.push(buildDiscoverySummary(agent, description));
+    }
     if (agent.custom) {
       const payloadExample = JSON.stringify({
         agent_id: agent.id,
@@ -1257,11 +1266,16 @@
     const row = document.createElement("div");
     row.className = "row-sub agent-discovery-summary";
     for (const warning of description.warnings) row.appendChild(discoveryLine(warning, "agent-discovery-warning"));
-    const next = discoveryLine(description.nextStep, "agent-discovery-next");
+    if (agent.id !== "muse-code") row.appendChild(buildDiscoveryNext(agent, description.nextStep));
+    return row;
+  }
+
+  function buildDiscoveryNext(agent, label) {
+    const next = discoveryLine(label, "agent-discovery-next");
+    if (agent.id === "muse-code") next.classList.add("row-desc");
     next.dataset.agentId = agent.id;
     next.hidden = !shouldShowDiscoveryNextStep(agent);
-    row.appendChild(next);
-    return row;
+    return next;
   }
 
   function buildDiscoveryPaths(agent) {

@@ -27,6 +27,7 @@ describe("Agent Registry", () => {
       "reasonix",
       "qoderwork",
       "workbuddy",
+      "muse-code",
     ]);
   });
 

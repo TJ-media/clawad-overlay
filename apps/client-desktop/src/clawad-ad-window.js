@@ -9,7 +9,7 @@
 
 const path = require("node:path");
 const fs = require("node:fs");
-const { BrowserWindow, ipcMain, shell } = require("electron");
+const { BrowserWindow, ipcMain, powerMonitor, shell } = require("electron");
 const { createAdRuntime } = require("./clawad-ad-runtime");
 const { createSiblingCommandRunner } = require("./clawad-cli-bridge");
 const { classifyCloakState } = require("./win-cloak-recovery");
@@ -57,7 +57,7 @@ function scaled(value, scale) {
 }
 
 module.exports = function initClawadAdWindow(ctx) {
-  const runtime = createAdRuntime({ dataDir: ctx.dataDir, requireRenderAck: true, strictActivity: true });
+  const runtime = createAdRuntime({ dataDir: ctx.dataDir, requireRenderAck: true, strictActivity: true, scopeEnabled: ctx.scopeEnabled });
   const syncRunner = createSiblingCommandRunner("scheduled-sync.js", { dataDir: runtime.dataDir });
   const setTimeoutFn = typeof ctx.setTimeout === "function" ? ctx.setTimeout : setTimeout;
   const clearTimeoutFn = typeof ctx.clearTimeout === "function" ? ctx.clearTimeout : clearTimeout;
@@ -67,6 +67,7 @@ module.exports = function initClawadAdWindow(ctx) {
   let timer = null;
   let lastPayload = null;
   let lastBounds = null;
+  let systemSuspended = false;
   let lastClickable = null;
   let ipcBound = false;
   let paintAckTimer = null;
@@ -383,7 +384,18 @@ module.exports = function initClawadAdWindow(ctx) {
    * 락이 없으면(다른 서피스가 쥐고 있으면) 표시하지 않는다 — 이중 표시·이중 계상 방지.
    * 펫이 숨겨져 있으면 광고도 숨긴다: 안 보이는 시간을 노출 구간으로 남기지 않는다.
    */
+  function onSystemSuspend() {
+    systemSuspended = true;
+    suspend();
+  }
+
+  function onSystemResume() {
+    systemSuspended = false;
+    requestTick();
+  }
+
   function tick() {
+    if (systemSuspended) return;
     const petHidden = typeof ctx.petHidden === "boolean" ? ctx.petHidden : false;
     if (petHidden) {
       suspend();
@@ -450,7 +462,8 @@ module.exports = function initClawadAdWindow(ctx) {
         const name = typeof filename === "string" ? filename : String(filename || "");
         if (name === "work-state") watchWorkState();
         if (!name || name === "work-state" || name === "bundles.json" || name === "overlay-policy.json"
-          || name === "reward-summary.json" || name === "ad-inventory.json") requestTick();
+          || name === "reward-summary.json" || name === "ad-inventory.json" || name === "paused"
+          || name === "auth.json" || name === "sync-state.json") requestTick();
       });
       if (dataWatcher && typeof dataWatcher.unref === "function") dataWatcher.unref();
     } catch { /* 1초 poll이 fallback이다 */ }
@@ -469,6 +482,8 @@ module.exports = function initClawadAdWindow(ctx) {
   function start() {
     if (timer) return;
     startWatchers();
+    powerMonitor?.on("suspend", onSystemSuspend);
+    powerMonitor?.on("resume", onSystemResume);
     if (!ipcBound) {
       // 렌더러는 "열어달라"만 보낸다. 어떤 URL을 열지는 메인이 결정한다.
       ipcMain.on("clawad-ad:open", (event) => {
@@ -520,6 +535,9 @@ module.exports = function initClawadAdWindow(ctx) {
       timer = null;
     }
     stopWatchers();
+    powerMonitor?.removeListener("suspend", onSystemSuspend);
+    powerMonitor?.removeListener("resume", onSystemResume);
+    systemSuspended = false;
     clearPaintAckTimer();
     try { runtime.stop(); } catch { /* 종료 경로를 막지 않는다 */ }
     releaseSurface();

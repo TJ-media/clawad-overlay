@@ -56,6 +56,7 @@ const EVENT_MAP = {
   session_start: { event: "SessionStart", state: "idle" },
   session_end: { event: "SessionEnd", state: "sleeping" },
   message_submit: { event: "UserPromptSubmit", state: "thinking" },
+  turn_end: { event: "Stop", state: "attention" },
   tool_call_before: { event: "PreToolUse", state: "working" },
   tool_call_after: { event: "PostToolUse", state: "working" },
   mode_change: { event: "PreCompact", state: "sweeping" },
@@ -175,6 +176,8 @@ async function run(eventName = process.argv[2] || "", deps = {}) {
   const env = deps.env || process.env;
   const payload = buildPayload(eventName, env, deps);
   if (!payload) return { eventName, payload: null, posted: false, port: null };
+
+  if (!deps.env) require("./server-config").reportNativeActivity(payload, { session_id: env.DEEPSEEK_SESSION_ID });
 
   // Clear the session cache on session_end so the next codewhale instance
   // starts fresh instead of inheriting the stale session id.

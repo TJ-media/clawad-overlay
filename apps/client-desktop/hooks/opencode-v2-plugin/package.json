@@ -1,0 +1,6 @@
+{
+  "name": "clawad-opencode-v2",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs"
+}

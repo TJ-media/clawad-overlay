@@ -233,6 +233,7 @@ function sendHookEvent(payload, argvEvent, deps = {}) {
     return Promise.resolve({ hookName, stdout: NO_DECISION_OUTPUT, body: null, posted: false, port: null });
   }
 
+  require("./server-config").reportNativeActivity(body, payload);
   const postState = deps.postState || postStateToRunningServer;
   return new Promise((resolvePost) => {
     postState(JSON.stringify(body), { timeoutMs: 100 }, (posted, port) => {

@@ -1209,7 +1209,14 @@ async function resolveNodeBinAsync(options = {}) {
   return null;
 }
 
+function reportNativeActivity(body, input) {
+  if (process.platform !== "darwin" || process.arch !== "arm64" || process.env.CLAWD_REMOTE) return;
+  try { require("./native-activity.mjs").commandActivity(body, input); }
+  catch { /* Standalone and remote hooks still report their normal state. */ }
+}
+
 module.exports = {
+  reportNativeActivity,
   CLAWD_SERVER_HEADER,
   CLAWD_SERVER_ID,
   DEFAULT_HOOK_HTTP_TIMEOUT_MS,

@@ -195,6 +195,7 @@ function run() {
       // process, so we exit in its callback (with the safety timer as backstop).
       writeStdoutOnce(outLine);
 
+      require("./server-config").reportNativeActivity(body, payload);
       postStateToRunningServer(JSON.stringify(body), { timeoutMs: 100 }, () => {
         finish(outLine);
       });

@@ -142,6 +142,11 @@ function resolveAgentPaths(descriptor, options) {
   const env = options.env || process.env;
   const platform = options.platform || process.platform;
 
+  if (descriptor.agentId === "muse-code") {
+    const configPath = require("../hooks/muse-code-install").resolveMuseSettingsPath({ homeDir, env });
+    return finalizeAgentPaths(descriptor, { configPath, parentDir: path.dirname(configPath) }, options);
+  }
+
   if (options.localDiscovery && ["claude-code", "codex", "codewhale"].includes(descriptor.agentId)) {
     const configPath = descriptor.agentId === "claude-code"
       ? require("../hooks/install").resolveClaudeSettingsPath({ homeDir, env })
@@ -353,6 +358,10 @@ function detectInstallation(descriptor, paths, options) {
   const custom = detectCustomDiscoveryPath(paths.customDiscoveryPaths, options);
   if (custom) return custom;
   switch (descriptor.agentId) {
+    case "muse-code": {
+      const { matches } = findExecutables(descriptor.agentId, paths, options);
+      return matches.length ? installationResult(true, "high", "executable", matches[0]) : notFound();
+    }
     case "gemini-cli":
       return detectGeminiInstallation(descriptor, paths, options);
     case "antigravity-cli":
@@ -583,11 +592,14 @@ function detectAgentInstallation(descriptor, options = {}) {
 
 // The UI preflight is advisory. Run it again inside the serialized Settings
 // command so a configuration changed after discovery is checked before writing.
-function preflightAgentConnection(agentId) {
+function preflightAgentConnection(agentId, snapshot, { removing = false } = {}) {
   const descriptor = getAgentDescriptors().find((item) => item.agentId === agentId);
   if (!descriptor) return null;
-  const options = { fs, env: process.env, platform: process.platform, homeDir: os.homedir(), localDiscovery: true };
-  return integrationPlan(descriptor, resolveAgentPaths(descriptor, options), options).configurationIssue;
+  const options = { fs, env: process.env, platform: process.platform, homeDir: os.homedir(), localDiscovery: true, snapshot };
+  const paths = resolveAgentPaths(descriptor, options);
+  const issue = integrationPlan(descriptor, paths, options).configurationIssue;
+  if (!issue && !removing && agentId === "muse-code" && !findExecutables(agentId, paths, options).matches.length) return "initialize";
+  return issue;
 }
 
 // ── Detection cache ─────────────────────────────────────────────────

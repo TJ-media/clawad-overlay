@@ -540,6 +540,14 @@ function createIntegrationSyncRuntime(options = {}) {
     qoder: syncQoderHooks,
     reasonix: syncReasonixHooks,
     qoderwork: syncQoderWorkHooks,
+    "muse-code": () => {
+      try {
+        const { registerMuseHooks } = require("../hooks/muse-code-install");
+        return normalizeCountSyncResult(registerMuseHooks(), "Muse Code", "muse-not-installed");
+      } catch (error) {
+        return { status: "error", message: error.message };
+      }
+    },
   });
 
   const AGENT_INTEGRATION_REPAIRERS = Object.freeze({

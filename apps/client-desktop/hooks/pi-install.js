@@ -10,6 +10,7 @@ const { resolveNodeBin } = require("./server-config");
 
 const EXTENSION_DIR_NAME = "clawd-on-desk";
 const EXTENSION_FILE = "index.ts";
+const ACTIVITY_FILE = "native-activity.mjs";
 const CORE_FILE = "pi-extension-core.js";
 const MARKER_FILE = ".clawd-managed.json";
 const DEFAULT_PARENT_DIR = path.join(os.homedir(), ".pi", "agent");
@@ -165,7 +166,7 @@ function registerPiExtension(options = {}) {
     return { installed: false, skipped: true, updated: false, reason: "pi-not-found", extensionDir };
   }
 
-  const reservedFileExists = [extensionPath, corePath, markerPath].some((file) => fsImpl.existsSync(file));
+  const reservedFileExists = [extensionPath, corePath, path.join(extensionDir, ACTIVITY_FILE), markerPath].some((file) => fsImpl.existsSync(file));
   if (reservedFileExists && !isManagedMarker(readJsonIfPresent(markerPath, fsImpl))) {
     if (!options.silent) {
       console.log(`Clawd: ${extensionDir} exists but is not Clawd-managed - skipping`);
@@ -176,10 +177,14 @@ function registerPiExtension(options = {}) {
   const { extensionText, coreText } = readSourceFiles(options);
   const previousExtension = fileExists(extensionPath, fsImpl) ? fsImpl.readFileSync(extensionPath, "utf8") : null;
   const previousCore = fileExists(corePath, fsImpl) ? fsImpl.readFileSync(corePath, "utf8") : null;
-  const updated = previousExtension !== extensionText || previousCore !== coreText;
+  const activityPath = path.join(extensionDir, ACTIVITY_FILE);
+  const activityText = fs.readFileSync(resolveSourcePath(ACTIVITY_FILE, __dirname), "utf8");
+  const updated = previousExtension !== extensionText || previousCore !== coreText ||
+    !fileExists(activityPath, fsImpl) || fsImpl.readFileSync(activityPath, "utf8") !== activityText;
 
   fsImpl.mkdirSync(extensionDir, { recursive: true });
   writeTextAtomic(extensionPath, extensionText);
+  writeTextAtomic(activityPath, activityText);
   writeTextAtomic(corePath, coreText);
   writeJsonAtomic(markerPath, buildMarker());
 
@@ -204,7 +209,7 @@ function unregisterPiExtension(options = {}) {
     if (!options.silent) console.log(`Clawd: ${extensionDir} is not Clawd-managed - skipping uninstall`);
     return { removed: false, skipped: true, reason: "unmanaged-existing-extension", extensionDir };
   }
-  for (const file of [EXTENSION_FILE, CORE_FILE, MARKER_FILE]) {
+  for (const file of [EXTENSION_FILE, CORE_FILE, ACTIVITY_FILE, MARKER_FILE]) {
     fsImpl.rmSync(path.join(extensionDir, file), { force: true });
   }
   try {

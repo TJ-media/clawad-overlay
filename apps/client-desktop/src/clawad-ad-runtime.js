@@ -14,7 +14,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { clawadDataDir } = require("./clawad-surface-lock");
+const { clawadDataDir, isProcessAlive } = require("./clawad-surface-lock");
 
 const SPOOL_VERSION = 1;
 const SPOOL_DIR_NAME = "overlay-events";
@@ -29,6 +29,7 @@ const TRIGGER_VERSION = 1;
 /** 트리거로 실행을 허용하는 스크립트 파일명. 포인터가 가리키는 임의 경로를 실행하지 않는다 (§3.3). */
 const TRIGGER_SCRIPT_BASENAME = "overlay-events.js";
 const WORK_STATE_DIR_NAME = "work-state";
+const PAUSE_FILE_NAME = "paused";
 const SESSION_FILE_PATTERN = /^[0-9a-f]{32}\.json$/;
 /**
  * 인정으로 이어지지 않은 표시를 같은 토큰으로 몇 번까지 다시 시도할지 (CLAW-142).
@@ -137,7 +138,7 @@ function readAdInventoryExhausted(dataDir) {
 }
 
 /** 표시 후보 번들. 읽기 전용이다 — 오버레이는 bundles.json을 쓰지 않는다 (§2). */
-function readBundles(dataDir, now) {
+function readBundles(dataDir, now = -Infinity) {
   const bundles = readJsonFile(path.join(dataDir, "bundles.json"));
   if (!Array.isArray(bundles)) return [];
   return bundles.filter((bundle) => bundle
@@ -146,8 +147,17 @@ function readBundles(dataDir, now) {
     && bundle.ad && typeof bundle.ad.text === "string" && bundle.ad.text.length > 0);
 }
 
+function runningInterval(activity, now, staleActiveMs) {
+  const age = now - activity.startedAt;
+  if (!Number.isFinite(age) || age < 0) return false;
+  if (activity.pendingEnd === true) {
+    return staleActiveMs > 0 && age <= staleActiveMs && activity.ownerPid > 1 && isProcessAlive(activity.ownerPid);
+  }
+  return staleActiveMs <= 0 || age <= staleActiveMs;
+}
+
 /**
- * Claude Code가 작업 중인가. clawad의 훅이 쓰는 work-state를 읽고 idleThresholdMs를 적용한다.
+ * 활동 훅이 확인한 작업이 진행 중이거나 최근에 끝났는가. clawad의 훅이 쓰는 work-state를 읽고 idleThresholdMs를 적용한다.
  * 수거(clawad)가 활성 구간 교집합으로 인정 여부를 판정하므로, 표시도 같은 신호에 맞춘다 —
  * 어긋나면 "보이지만 인정되지 않는" 노출만 쌓인다.
  */
@@ -164,8 +174,9 @@ function isWorkActive(dataDir, now, idleThresholdMs, staleActiveMs) {
       // 믿으면 며칠 전 좀비 세션 하나 때문에 "영원히 작업 중"이 된다 (CLAW-142). 수거측
       // loadActivity와 **같은 규칙**으로 닫는다 — 넘긴 구간은 startedAt + staleActiveMs에
       // 끝난 것으로 보고 아래 idleThresholdMs 판정에 태운다.
-      if (staleActiveMs <= 0 || now - activity.startedAt <= staleActiveMs) return true;
-      if (now - (activity.startedAt + staleActiveMs) <= idleThresholdMs) return true;
+      if (runningInterval(activity, now, staleActiveMs)) return true;
+      if (!activity.pendingEnd && activity.startedAt <= now && staleActiveMs > 0
+        && now - (activity.startedAt + staleActiveMs) <= idleThresholdMs) return true;
     }
     const intervals = Array.isArray(activity.intervals) ? activity.intervals : [];
     for (const interval of intervals) {
@@ -179,7 +190,7 @@ function isWorkActive(dataDir, now, idleThresholdMs, staleActiveMs) {
  * 화면 가시성용 작업 판정. 진행 중인 세션만 true이며 Stop 뒤의 유예 구간은 포함하지 않는다.
  * 수거 호환 판정(isWorkActive)은 그대로 두고, UX 동기화가 필요한 오버레이에서만 사용한다.
  */
-function isWorkRunning(dataDir, now, staleActiveMs) {
+function isWorkRunning(dataDir, now, staleActiveMs, scopeEnabled) {
   const dir = path.join(dataDir, WORK_STATE_DIR_NAME);
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return false; }
@@ -187,7 +198,8 @@ function isWorkRunning(dataDir, now, staleActiveMs) {
     if (!SESSION_FILE_PATTERN.test(name)) continue;
     const activity = readJsonFile(path.join(dir, name));
     if (!activity || activity.version !== 1 || activity.active !== true || !Number.isFinite(activity.startedAt)) continue;
-    if (staleActiveMs <= 0 || now - activity.startedAt <= staleActiveMs) return true;
+    if (activity.native && scopeEnabled && !scopeEnabled(activity.scope)) continue;
+    if (runningInterval(activity, now, staleActiveMs)) return true;
   }
   return false;
 }
@@ -324,6 +336,15 @@ function createAdRuntime(options = {}) {
     return file;
   }
 
+  function currentExpiry(bundles) {
+    const cached = bundles.find((bundle) => bundle.serveToken === currentBundle.serveToken);
+    return cached ? Math.min(currentBundle.expiresAt, cached.expiresAt) : null;
+  }
+
+  function adsPaused() {
+    return fs.existsSync(path.join(dataDir, PAUSE_FILE_NAME));
+  }
+
   function cancelPending() {
     pending = null;
   }
@@ -378,14 +399,28 @@ function createAdRuntime(options = {}) {
    * 정책 캐시가 없거나 작업 중이 아니거나 후보 번들이 없으면 표시하지 않는다.
    */
   function tick(now = Date.now()) {
+    if (adsPaused()) {
+      cancelPending();
+      finishCurrent(now, null);
+      return null;
+    }
     const policy = readPolicyCache(dataDir);
     if (!policy) {
       cancelPending();
       finishCurrent(now, null);
       return null;
     }
+    const cachedBundles = readBundles(dataDir);
+    const bundles = cachedBundles.filter((bundle) => bundle.expiresAt > now);
+    if (currentBundle) {
+      const expiresAt = currentExpiry(cachedBundles);
+      if (expiresAt === null) finishCurrent(now, null);
+      else if (expiresAt <= now) finishCurrent(expiresAt, policy);
+    }
+    if (pending && (pending.bundle.expiresAt <= now
+      || !bundles.some((bundle) => bundle.serveToken === pending.bundle.serveToken))) cancelPending();
     const working = strictActivity
-      ? isWorkRunning(dataDir, now, policy.staleActiveMs)
+      ? isWorkRunning(dataDir, now, policy.staleActiveMs, options.scopeEnabled)
       : isWorkActive(dataDir, now, policy.idleThresholdMs, policy.staleActiveMs);
     if (!working) {
       cancelPending();
@@ -405,7 +440,6 @@ function createAdRuntime(options = {}) {
     // finishCurrent가 current를 비우므로 직전 소재를 미리 잡아둔다 — 연속 반복 방지용이다.
     const previousToken = current ? current.serveToken : null;
     finishCurrent(now, policy);
-    const bundles = readBundles(dataDir, now);
     const bundle = chooseBundle(bundles, previousToken);
     if (!bundle) return null;
     if (requireRenderAck) {
@@ -423,11 +457,12 @@ function createAdRuntime(options = {}) {
     if (current && current.renderId === renderId) return true;
     if (!pending || pending.renderId !== renderId) return false;
     const policy = readPolicyCache(dataDir);
-    if (!policy) {
+    if (!policy || adsPaused() || pending.bundle.expiresAt <= now
+      || !readBundles(dataDir, now).some((bundle) => bundle.serveToken === pending.bundle.serveToken)) {
       cancelPending();
       return false;
     }
-    if (strictActivity && !isWorkRunning(dataDir, now, policy.staleActiveMs)) {
+    if (strictActivity && !isWorkRunning(dataDir, now, policy.staleActiveMs, options.scopeEnabled)) {
       cancelPending();
       return false;
     }
@@ -445,20 +480,25 @@ function createAdRuntime(options = {}) {
   /** 종료·일시중지에서 호출한다. 표시 중이던 구간을 닫고 스풀에 남긴다. */
   function stop(now = Date.now()) {
     cancelPending();
-    return finishCurrent(now, readPolicyCache(dataDir));
+    if (!currentBundle) return null;
+    const expiresAt = currentExpiry(readBundles(dataDir));
+    const policy = adsPaused() || expiresAt === null ? null : readPolicyCache(dataDir);
+    return finishCurrent(expiresAt === null ? now : Math.min(now, expiresAt), policy);
   }
 
   /** 광고를 표시할 준비가 됐는가 = 서피스 락을 쥘 자격이 있는가 (CLAW-119의 옵트인을 대체). */
   function canRender(now = Date.now()) {
-    return Boolean(readPolicyCache(dataDir)) && readBundles(dataDir, now).length > 0;
+    return !adsPaused()
+      && Boolean(readPolicyCache(dataDir)) && readBundles(dataDir, now).length > 0;
   }
 
   /** 최근 종료 유예를 제외한 현재 화면용 작업 상태. */
   function isWorking(now = Date.now()) {
+    if (adsPaused()) return false;
     const policy = readPolicyCache(dataDir);
     // 정책이 아직 내려오지 않은 첫 실행에서도 작업 시작은 sync를 깨울 수 있다.
     // 이 값만으로 광고를 표시하거나 노출을 기록하지 않으므로 정책값을 추측하지 않는다.
-    return isWorkRunning(dataDir, now, policy ? policy.staleActiveMs : 0);
+    return isWorkRunning(dataDir, now, policy ? policy.staleActiveMs : 0, options.scopeEnabled);
   }
 
   /**

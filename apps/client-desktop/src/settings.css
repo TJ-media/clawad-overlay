@@ -3681,6 +3681,9 @@ html, body {
 .agent-discovery-summary:has(.agent-discovery-next[hidden]):not(:has(.agent-discovery-warning)) {
   display: none;
 }
+.agent-discovery-next[hidden] {
+  display: none;
+}
 .agent-discovery-summary p {
   margin: 0;
   font-size: 12px;

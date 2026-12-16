@@ -328,6 +328,7 @@ const SCHEMA = {
       "reasonix": { integrationInstalled: false, enabled: false, permissionsEnabled: false, notificationHookEnabled: true },
       // QoderWork is state-only (Phase 1) — permission bubbles default off.
       "qoderwork": { integrationInstalled: false, enabled: false, permissionsEnabled: false, notificationHookEnabled: true },
+      "muse-code": { integrationInstalled: false, enabled: false, permissionsEnabled: false },
     }),
     normalize: normalizeAgents,
   },
